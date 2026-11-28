@@ -148,7 +148,7 @@ async function renderNavView() {
         <button class="btn primary small" onclick="navForm()">＋ 新增导航</button>
       </div>`;
     if (!navItems.length) {
-        html += '<div class="panel"><p class="muted">暂无导航条目，点击右上角「新增导航」添加。</p></div>';
+        html += '<div class="panel">' + emptyState('🧭', '暂无导航条目，点击右上角「新增导航」添加。', '＋ 新增导航', 'navForm()') + '</div>';
     } else {
         const tiles = buildTiles(mode);
         const metas = await Promise.all(tiles.map(iconMetaOf));
@@ -425,14 +425,13 @@ window.navProbeForm = async () => {
           <button class="btn primary">保存</button>
         </div>
       </form>`);
-    $('#navProbeFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#navProbeFormEl').addEventListener('submit', submitBusy(async e => {
         const body = { lanProbeUrl: new FormData(e.target).get('lanProbeUrl').trim() };
         try {
             await api('PUT', '/api/nav/settings', body);
             closeModal(); toast('已保存，返回首页后生效');
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };
 
 /** 导航背景设置：系统内路径（/images/xx、/nav-icons/xx）或外部 http(s) 图片直链 */
@@ -454,14 +453,13 @@ window.navBgForm = async () => {
           <button class="btn primary">保存</button>
         </div>
       </form>`);
-    $('#navBgFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#navBgFormEl').addEventListener('submit', submitBusy(async e => {
         const body = { bgUrl: new FormData(e.target).get('bgUrl').trim() };
         try {
             await api('PUT', '/api/nav/settings', body);
             closeModal(); toast('已保存'); renderHome();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };
 
 /** 图库选择回调：把选中图片路径回填到背景地址输入框（此时图片库弹窗已关闭回落到背景表单） */
@@ -654,8 +652,7 @@ window.navForm = async (id) => {
             toast('图标已上传');
         } catch (err) { toast(err.message, 'err'); }
     });
-    $('#navFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#navFormEl').addEventListener('submit', submitBusy(async e => {
         const f = new FormData(e.target);
         const body = {
             name: f.get('name').trim(), icon_url: f.get('icon_url').trim(), description: f.get('description').trim(),
@@ -669,7 +666,7 @@ window.navForm = async (id) => {
             else await api('POST', '/api/nav/items', body);
             closeModal(); toast('保存成功'); renderHome();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };
 
 window.navDelete = async id => {

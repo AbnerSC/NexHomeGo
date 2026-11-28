@@ -26,11 +26,11 @@ async function refreshMonitorRows() {
         <td><label class="switch"><input type="checkbox" ${t.enabled === 1 ? 'checked' : ''} onchange="monToggle(${t.id}, this.checked)"><span class="slider"></span></label>
           <span class="small muted">${t.enabled === 1 ? '每' + t.interval_sec + 's' : '停用'}</span></td>
         <td>
-          <button class="btn small success" onclick="monRun(${t.id})">立即探测</button>
+          <button class="btn small success" onclick="withBusy(this, () => monRun(${t.id}))">立即探测</button>
           <button class="btn small" onclick="monForm(${t.id})">编辑</button>
           <button class="btn small danger" onclick="monDelete(${t.id})">删除</button>
         </td>
-      </tr>`).join('') || '<tr><td colspan="7" class="muted">暂无监控任务，点击右上角「新增监控任务」添加。</td></tr>';
+      </tr>`).join('') || `<tr><td colspan="7">${emptyState('📡', '暂无监控任务，点击右上角「新增监控任务」添加。', '＋ 新增监控任务', 'monForm()')}</td></tr>`;
 }
 
 /** 首次进入监控页：绘制页面骨架（tip/工具栏/表头 + 空 tbody），随后只填充数据行 */
@@ -166,8 +166,7 @@ window.monForm = async (id) => {
     };
     window.monTypeChanged(t.type);
 
-    $('#monFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#monFormEl').addEventListener('submit', submitBusy(async e => {
         const f = new FormData(e.target);
         const body = Object.fromEntries(f.entries());
         ['expect_status', 'interval_sec', 'timeout_sec', 'fail_threshold'].forEach(k => body[k] = Number(body[k] || 0));
@@ -178,5 +177,5 @@ window.monForm = async (id) => {
             else await api('POST', '/api/monitor/tasks', body);
             closeModal(); toast('保存成功'); refreshMonitorRows();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };

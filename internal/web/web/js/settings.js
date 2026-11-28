@@ -126,7 +126,7 @@ async function renderSettings() {
           <button class="btn primary" onclick="provForm()">＋ 新增配置</button></div>
         <div class="table-scroll"><table style="min-width:760px">
           <thead><tr><th>名称</th><th>服务商</th><th>AccessKey ID</th><th>ESA 站点</th><th style="width: 140px">操作</th></tr></thead>
-          <tbody>${cfgRows || '<tr><td colspan="5" class="muted">暂无配置，可在 DDNS / 证书表单中手动填写凭证</td></tr>'}</tbody>
+          <tbody>${cfgRows || `<tr><td colspan="5">${emptyState('🔑', '暂无配置，可在 DDNS / 证书表单中手动填写凭证，或在此统一维护。', '＋ 新增配置', 'provForm()')}</td></tr>`}</tbody>
         </table></div>
       </div>
       <div class="panel">
@@ -158,8 +158,7 @@ async function renderSettings() {
         <div class="tip" style="margin-bottom:12px">导出当前数据库（所有任务与配置）的一致性快照文件，用于离线备份与迁移；本期仅提供下载导出，不提供导入恢复。</div>
         <button class="btn primary" onclick="downloadBackup()">⬇ 下载配置备份</button>
       </div>`;
-    $('#pwdForm').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#pwdForm').addEventListener('submit', submitBusy(async e => {
         const f = new FormData(e.target);
         if (f.get('new_password') !== f.get('confirm')) { toast('两次输入的新密码不一致', 'err'); return; }
         try {
@@ -171,11 +170,10 @@ async function renderSettings() {
             localStorage.removeItem('nx_token');
             showLogin();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 
     // 登录安全设置保存
-    $('#secForm').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#secForm').addEventListener('submit', submitBusy(async e => {
         const f = new FormData(e.target);
         try {
             const msg = await api('PUT', '/api/auth/security', {
@@ -183,7 +181,7 @@ async function renderSettings() {
             });
             toast(msg);
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 
     // 接口访问令牌：随机生成（拒绝采样避免取模偏差）/ 复制 / 保存
     window.atGenerate = () => {
@@ -215,15 +213,14 @@ async function renderSettings() {
         }
         el.select(); document.execCommand('copy'); done();
     };
-    $('#atForm').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#atForm').addEventListener('submit', submitBusy(async e => {
         const token = String(new FormData(e.target).get('token') || '').trim();
         try {
             const msg = await api('PUT', '/api/system/access-token', { token });
             toast(msg);
             renderSettings();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 
     // 访问与安全设置：默认只读查看，主动点击「编辑」后才可修改与保存
     window.accSetEditing = on => {
@@ -274,8 +271,7 @@ async function renderSettings() {
     window.accHttpsChanged(ws.httpsEnabled ? '1' : '0');
 
     // 保存访问与安全设置：确认后提交，服务自动重启，展示新地址并倒计时跳转
-    $('#accessForm').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#accessForm').addEventListener('submit', submitBusy(async e => {
         const f = new FormData(e.target);
         const port = f.get('port'), httpsPort = f.get('httpsPort');
         if (f.get('httpsEnabled') === '1' && port === httpsPort) { toast('HTTPS 端口不能与 HTTP 端口相同', 'err'); return; }
@@ -314,7 +310,7 @@ async function renderSettings() {
                 el.textContent = `${left} 秒后自动跳转 ${primary} ...`;
             }, 1000);
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 }
 
 /** 服务商凭证配置新增/编辑弹窗（服务商清单动态拉取；ESA 站点为阿里云 ESA 专属，从账号站点列表下拉选择） */
@@ -400,15 +396,14 @@ window.provForm = async (id) => {
         });
     });
     window.provTypeChanged(c.provider_type || 'ALIYUN');
-    $('#provFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#provFormEl').addEventListener('submit', submitBusy(async e => {
         const body = Object.fromEntries(new FormData(e.target).entries());
         try {
             if (id) await api('PUT', '/api/provider/configs/' + id, body);
             else await api('POST', '/api/provider/configs', body);
             closeModal(); toast('保存成功，引用它的任务将自动生效'); renderSettings();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };
 
 /** 删除服务商凭证配置：引用的 DDNS 任务回填当前凭证，证书任务回到手动 TXT */

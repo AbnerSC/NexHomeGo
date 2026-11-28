@@ -1,4 +1,4 @@
-/* ============ STUN 端口穿透模块 ============ */
+/* ============ STUN 穿透模块 ============ */
 'use strict';
 
 /** 拉取任务并只重写表格数据行（<tbody>），不动 tip/工具栏/表头，避免定时刷新整页重绘导致闪烁、滚动位置丢失 */
@@ -35,7 +35,7 @@ async function refreshStunRows() {
           <button class="btn small icon" title="编辑" onclick="stunForm(${t.id})">✏️</button>
           <button class="btn small icon danger" title="删除" onclick="stunDelete(${t.id})">🗑️</button>
         </div></td>
-      </tr>`).join('') || '<tr><td colspan="12" class="muted">暂无任务</td></tr>';
+      </tr>`).join('') || `<tr><td colspan="12">${emptyState('🔓', '暂无穿透任务，点击右上角「新增穿透任务」添加。', '＋ 新增穿透任务', 'stunForm()')}</td></tr>`;
 }
 
 /** 首次进入穿透任务页：绘制页面骨架（tip/工具栏/表头 + 空 tbody），随后只填充数据行 */
@@ -139,7 +139,7 @@ function pickRow(o) {
 window.stunEsaSync = async id => {
     toast('正在同步 ESA 解析记录与回源端口...');
     try {
-        const r = await api('POST', `/api/stun/tasks/${id}/esa-sync`);
+        const r = await api('POST', `/api/stun/tasks/${id}/esa-sync`, undefined, { timeout: 120000 });
         const items = (r.items || []).map(i => `
           <tr>
             <td>${i.kind === 'rule' ? '回源规则' : '解析记录'}</td>
@@ -171,7 +171,7 @@ window.stunCmd = async (id, cmd) => {
     try {
         if (cmd === 'test') {
             toast('正在探测 NAT 类型...');
-            const r = await api('POST', `/api/stun/tasks/${id}/test`);
+            const r = await api('POST', `/api/stun/tasks/${id}/test`, undefined, { timeout: 120000 });
             modal('STUN 探测结果', `<p>NAT 类型：<b>${esc(r.natType)}</b></p>
               <p style="margin-top:8px">外网映射地址(UDP)：<b>${esc(r.mapped || '无')}</b>
                 ${r.live ? '<span class="muted small">（任务运行中，为任务实际映射地址）</span>'
@@ -182,7 +182,7 @@ window.stunCmd = async (id, cmd) => {
               任务运行中不代表外网可访问，受限/对称型需端口转发或已打洞对端。</p>`);
         } else if (cmd === 'verify') {
             toast('正在自测外网可达性（TCP 连接外网映射地址）...');
-            const r = await api('POST', `/api/stun/tasks/${id}/verify`);
+            const r = await api('POST', `/api/stun/tasks/${id}/verify`, undefined, { timeout: 120000 });
             toast('自测结果: ' + r.result, r.result.startsWith('OK') ? 'ok' : 'err');
         } else {
             await api('POST', `/api/stun/tasks/${id}/${cmd}`);
@@ -501,8 +501,7 @@ window.stunForm = async (id) => {
     try { whs = t.webhook_config ? JSON.parse(t.webhook_config) : []; } catch (e) { whs = []; }
     try { whst = t.webhook_status ? JSON.parse(t.webhook_status) : {}; } catch (e) { whst = {}; }
     whs.forEach(w => window.stunWhAdd(w, whst[w.url]));
-    $('#stunFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#stunFormEl').addEventListener('submit', submitBusy(async e => {
         const body = Object.fromEntries(new FormData(e.target).entries());
         const sv = body.stun_server;
         delete body.stun_server;
@@ -554,7 +553,7 @@ window.stunForm = async (id) => {
             else await api('POST', '/api/stun/tasks', body);
             closeModal(); toast('保存成功'); refreshStunRows();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };
 
 /** 新增一条 Webhook 编辑行（w 为空时为空白新行；编辑时回填已存配置；status 为上次调用结果 {time,result}） */
@@ -678,8 +677,7 @@ window.stunServerForm = async (id) => {
             btn.disabled = false; btn.textContent = '探测';
         }
     });
-    $('#stunServerFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#stunServerFormEl').addEventListener('submit', submitBusy(async e => {
         const f = new FormData(e.target);
         const body = { name: f.get('name').trim(), host: f.get('host').trim(),
             port: Number(f.get('port') || 3478), tcp_support: f.get('tcp_support') === 'true' };
@@ -688,7 +686,7 @@ window.stunServerForm = async (id) => {
             else await api('POST', '/api/stun/servers', body);
             closeModal(); toast('保存成功'); renderStunServers();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };
 
 window.stunServerDelete = async id => {

@@ -1,4 +1,4 @@
-/* ============ DDNS 域名同步模块 ============ */
+/* ============ DDNS 同步模块 ============ */
 'use strict';
 
 /** 只刷新 DDNS 任务表格数据行（<tbody>），不重绘 tip/工具栏/表头 */
@@ -16,18 +16,18 @@ async function refreshDdnsRows() {
         <td>${esc(t.last_ip || '-')}</td>
         <td>${statusBadge(t.last_status)}<div class="small muted">${esc(t.last_sync || '')}</div></td>
         <td>
-          <button class="btn small success" onclick="ddnsSync(${t.id})">同步</button>
+          <button class="btn small success" onclick="withBusy(this, () => ddnsSync(${t.id}))">同步</button>
           <button class="btn small" onclick="ddnsForm(${t.id})">编辑</button>
           <button class="btn small danger" onclick="ddnsDelete(${t.id})">删除</button>
         </td>
-      </tr>`).join('') || '<tr><td colspan="7" class="muted">暂无任务</td></tr>';
+      </tr>`).join('') || `<tr><td colspan="7">${emptyState('🌐', '暂无同步任务，点击右上角「新增同步任务」添加。', '＋ 新增同步任务', 'ddnsForm()')}</td></tr>`;
 }
 
 /** 首次进入 DDNS 页：绘制页面骨架（tip/工具栏/表头 + 空 tbody），随后只填充数据行 */
 async function renderDdns() {
     $('#pageBody').innerHTML = `
       <div class="tip">IP 来源支持三种模式：<b>公网接口</b>（自动获取出口 IP）/ <b>本地网卡</b> / <b>手动输入</b>。
-        阿里云 AccessKey 可在 <a href="#" onclick="setPage('settings')">系统设置 → 服务商凭证配置</a> 中统一维护，表单中直接下拉选择；
+        阿里云 AccessKey 可在 <a href="#/settings">系统设置 → 服务商凭证配置</a> 中统一维护，表单中直接下拉选择；
         对接阿里云建议使用 RAM 子账号 AccessKey（仅授予 AliyunDNSFullAccess 或 ESA 解析权限）。</div>
       <div class="toolbar"><div class="spacer"></div><button class="btn primary" onclick="ddnsForm()">＋ 新增同步任务</button></div>
       <div class="panel"><div class="table-scroll"><table style="min-width:900px">
@@ -226,8 +226,7 @@ window.ddnsForm = async (id) => {
     window.ddnsModeChanged(t.ip_mode || 'PUBLIC');
     window.ddnsCredChanged(defaultCredId, true);
     if ((t.provider || 'ALIYUN_DNS') === 'ALIYUN_ESA') ddnsLoadEsaSites();
-    $('#ddnsFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#ddnsFormEl').addEventListener('submit', submitBusy(async e => {
         const f = new FormData(e.target);
         const body = Object.fromEntries(f.entries());
         body.provider_config_id = body.provider_config_id ? Number(body.provider_config_id) : null;
@@ -239,5 +238,5 @@ window.ddnsForm = async (id) => {
             else await api('POST', '/api/ddns/tasks', body);
             closeModal(); toast('保存成功'); refreshDdnsRows();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };

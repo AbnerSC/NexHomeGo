@@ -1,4 +1,4 @@
-/* ============ 反向代理中心模块 ============ */
+/* ============ 代理中心模块 ============ */
 'use strict';
 
 /** 字节 -> 人类可读 */
@@ -92,7 +92,7 @@ async function renderProxy() {
         <tbody id="pxTbody"><tr><td colspan="7" class="muted no-label">加载中...</td></tr></tbody>
       </table></div></div>`;
 
-    $('#proxySetForm').addEventListener('submit', pxSaveSettings);
+    $('#proxySetForm').addEventListener('submit', submitBusy(pxSaveSettings));
     await refreshProxy();
     setRefresh(refreshProxyRows, 8000);
 }
@@ -193,7 +193,7 @@ function pxPaintRows() {
         </tr>`;
     }).join('') || (pxSitesCache.length
         ? '<tr><td colspan="7" class="muted no-label">没有匹配当前筛选条件的站点。</td></tr>'
-        : '<tr><td colspan="7" class="muted no-label">暂无代理站点，点击右上角「新增站点」添加。</td></tr>');
+        : `<tr><td colspan="7" class="no-label">${emptyState('🔀', '暂无代理站点，点击右上角「新增站点」添加。', '＋ 新增站点', 'pxForm()')}</td></tr>`);
 }
 
 /* ---------------- 服务设置 ---------------- */
@@ -399,8 +399,7 @@ window.pxForm = async (id) => {
         $$('.px-pane').forEach(p => p.classList.toggle('hidden', p.dataset.tab !== to));
     }));
 
-    $('#pxFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#pxFormEl').addEventListener('submit', submitBusy(async e => {
         const tab = $('.px-tab.active').dataset.tab;
         if (tab === 'json') { if (!pxParseJson()) return; }
         else if (tab === 'adv') pxReadAdvControls();
@@ -423,7 +422,7 @@ window.pxForm = async (id) => {
             else await api('POST', '/api/proxy/sites', body);
             closeModal(); toast('保存成功'); refreshProxyRows();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };
 
 window.pxCertModeChanged = () => {

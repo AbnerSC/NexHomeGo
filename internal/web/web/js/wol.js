@@ -1,4 +1,4 @@
-/* ============ WOL 网络唤醒模块 ============ */
+/* ============ WOL 唤醒模块 ============ */
 'use strict';
 
 /** 只刷新 WOL 设备表格数据行（<tbody>），不重绘工具栏/表头 */
@@ -13,11 +13,11 @@ async function refreshWolRows() {
         <td>${esc(d.mac).split(',').join('<br>')}</td>
         <td>${esc(d.broadcast)}:${d.port}</td>
         <td>
-          <button class="btn small success" onclick="wolWake(${d.id})">⚡ 唤醒</button>
+          <button class="btn small success" onclick="withBusy(this, () => wolWake(${d.id}))">⚡ 唤醒</button>
           <button class="btn small" onclick="wolForm(${d.id})">编辑</button>
           <button class="btn small danger" onclick="wolDelete(${d.id})">删除</button>
         </td>
-      </tr>`).join('') || '<tr><td colspan="5" class="muted">暂无设备</td></tr>';
+      </tr>`).join('') || `<tr><td colspan="5">${emptyState('⚡', '暂无设备，点击右上角「新增设备」添加。', '＋ 新增设备', 'wolForm()')}</td></tr>`;
     const all = $('#wolAll'); if (all) all.checked = false; // 行重建后清空全选态
 }
 
@@ -26,7 +26,7 @@ async function renderWol() {
     $('#pageBody').innerHTML = `
       <div class="tip">通过局域网广播 UDP 魔术包唤醒设备，被唤醒主机需在网卡与 BIOS 中开启 WOL（Wake on LAN）支持。多网口设备可配置多个 MAC，唤醒时逐个发送魔术包。</div>
       <div class="toolbar">
-        <button class="btn" onclick="wolWakeBatch()">⚡ 批量唤醒选中</button>
+        <button class="btn" onclick="withBusy(this, wolWakeBatch)">⚡ 批量唤醒选中</button>
         <label class="small muted"><input type="checkbox" id="wolAll"> 全选</label>
         <div class="spacer"></div>
         <button class="btn primary" onclick="wolForm()">＋ 新增设备</button>
@@ -75,8 +75,7 @@ window.wolForm = async (id) => {
           <button class="btn primary">保存</button>
         </div>
       </form>`);
-    $('#wolFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#wolFormEl').addEventListener('submit', submitBusy(async e => {
         const body = Object.fromEntries(new FormData(e.target).entries());
         body.port = Number(body.port || 9);
         try {
@@ -84,5 +83,5 @@ window.wolForm = async (id) => {
             else await api('POST', '/api/wol/devices', body);
             closeModal(); toast('保存成功'); refreshWolRows();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };

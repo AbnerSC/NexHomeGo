@@ -22,11 +22,11 @@ async function refreshNotifyRows() {
         <td><label class="switch"><input type="checkbox" ${c.enabled === 1 ? 'checked' : ''} onchange="notifyToggle(${c.id}, this.checked)"><span class="slider"></span></label>
           <span class="small muted">${c.enabled === 1 ? '启用' : '停用'}</span></td>
         <td>
-          <button class="btn small success" onclick="notifyTest(${c.id})">测试发送</button>
+          <button class="btn small success" onclick="withBusy(this, () => notifyTest(${c.id}))">测试发送</button>
           <button class="btn small" onclick="notifyForm(${c.id})">编辑</button>
           <button class="btn small danger" onclick="notifyDelete(${c.id})">删除</button>
         </td>
-      </tr>`).join('') || '<tr><td colspan="4" class="muted">暂无通知渠道，点击右上角「新增渠道」添加。</td></tr>';
+      </tr>`).join('') || `<tr><td colspan="4">${emptyState('🔔', '暂无通知渠道，点击右上角「新增渠道」添加。', '＋ 新增渠道', 'notifyForm()')}</td></tr>`;
     const logBody = $('#notifyLogTbody');
     if (logBody) logBody.innerHTML = logs.map(l => {
         const ok = String(l.result || '').startsWith('OK');
@@ -177,7 +177,7 @@ window.notifyForm = async (id) => {
         <div class="field full"><label id="cfgLabel" style="margin-top:4px">渠道配置</label></div>
         <div id="cfgFields" class="full">${notifyConfigFields(c.type, cfg)}</div>
         <div class="form-foot full">
-          <button type="button" class="btn" onclick="notifyDraftTest()">试发测试</button>
+          <button type="button" class="btn" onclick="withBusy(this, notifyDraftTest)">试发测试</button>
           <span style="flex:1"></span>
           <button type="button" class="btn" onclick="closeModal()">取消</button>
           <button class="btn primary">保存</button>
@@ -197,8 +197,7 @@ window.notifyForm = async (id) => {
         catch (e) { toast(e.message, 'err'); }
     };
 
-    $('#notifyFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#notifyFormEl').addEventListener('submit', submitBusy(async e => {
         const f = new FormData(e.target);
         let config;
         try { config = notifyCollectConfig(f.get('type'), f); } catch (err) { toast(err.message, 'err'); return; }
@@ -208,5 +207,5 @@ window.notifyForm = async (id) => {
             else await api('POST', '/api/notify/channels', body);
             closeModal(); toast('保存成功'); refreshNotifyRows();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };

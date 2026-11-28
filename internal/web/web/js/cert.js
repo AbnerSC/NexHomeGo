@@ -1,4 +1,4 @@
-/* ============ SSL 证书管理模块 ============ */
+/* ============ SSL 证书模块 ============ */
 'use strict';
 
 /** 主域名（作为保存文件名）：取第一个域名，泛域名去除 *. 前缀，与后端 primaryDomain 保持一致 */
@@ -13,10 +13,10 @@ async function refreshCertRows() {
     if (!tbody) return; // 已离开本页（tbody 被替换），静默退出
     const tasks = await api('GET', '/api/cert/tasks');
     tbody.innerHTML = tasks.map(t => {
-        let actions = `<button class="btn small success" onclick="certIssue(${t.id})">${t.status === 'ISSUED' ? '续期' : '申请'}</button>`;
+        let actions = `<button class="btn small success" onclick="withBusy(this, () => certIssue(${t.id}))">${t.status === 'ISSUED' ? '续期' : '申请'}</button>`;
         if (t.status === 'PENDING_VALIDATION') {
             actions += ` <button class="btn small" onclick="certShowHint(${t.id})">查看TXT</button>
-              <button class="btn small primary" onclick="certValidate(${t.id})">完成验证</button>`;
+              <button class="btn small primary" onclick="withBusy(this, () => certValidate(${t.id}))">完成验证</button>`;
         }
         if (t.status === 'ISSUED') {
             actions += ` <button class="btn small" onclick="certDetail(${t.id})">详情</button>
@@ -31,7 +31,7 @@ async function refreshCertRows() {
           <td>${actions} <button class="btn small" onclick="certForm(${t.id})">编辑</button>
             <button class="btn small danger" onclick="certDelete(${t.id})">删除</button></td>
         </tr>`;
-    }).join('') || '<tr><td colspan="6" class="muted">暂无证书任务</td></tr>';
+    }).join('') || `<tr><td colspan="6">${emptyState('🔐', '暂无证书任务，点击右上角「新增证书任务」添加。', '＋ 新增证书任务', 'certForm()')}</td></tr>`;
 }
 
 async function renderCert() {
@@ -71,12 +71,11 @@ async function renderCert() {
         </thead>
         <tbody id="certTbody"><tr><td colspan="6" class="muted">加载中...</td></tr></tbody>
       </table></div></div>`;
-    $('#certSettingForm').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#certSettingForm').addEventListener('submit', submitBusy(async e => {
         const body = Object.fromEntries(new FormData(e.target).entries());
         try { await api('PUT', '/api/cert/settings', body); toast('设置已保存'); renderCert(); }
         catch (err) { toast(err.message, 'err'); }
-    });
+    }));
     // 服务商凭证设置：默认只读查看，主动点击「编辑」后才可修改与保存
     window.certSetEditing = on => {
         // 取消编辑：重新渲染恢复服务端当前配置与只读状态
@@ -238,8 +237,7 @@ window.certForm = async (id) => {
         el.innerHTML = '完整保存路径：<b>' + esc(base) + '.key</b>、<b>' + esc(base) + '.pem</b>、<b>' + esc(base) + '.fullchain.pem</b>';
     };
     window.certPreviewPath();
-    $('#certFormEl').addEventListener('submit', async e => {
-        e.preventDefault();
+    $('#certFormEl').addEventListener('submit', submitBusy(async e => {
         const body = Object.fromEntries(new FormData(e.target).entries());
         body.provider_config_id = body.provider_config_id ? Number(body.provider_config_id) : null;
         body.auto_renew = body.auto_renew === 'true';
@@ -250,5 +248,5 @@ window.certForm = async (id) => {
             else await api('POST', '/api/cert/tasks', body);
             closeModal(); toast('保存成功'); refreshCertRows();
         } catch (err) { toast(err.message, 'err'); }
-    });
+    }));
 };

@@ -32,21 +32,69 @@ function jsq(v) {
     return esc(JSON.stringify(String(v ?? '')));
 }
 
+let toastTimer = null;
+
 function toast(msg, type = 'ok') {
     const t = $('#toast');
     t.textContent = msg;
     t.className = 'toast ' + type;
-    setTimeout(() => t.classList.add('hidden'), 2600);
+    // 分级停留时长：错误信息更长需读完；Toast 可点击立即关闭
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.add('hidden'), type === 'err' ? 6000 : 2600);
 }
 
-/** 统一 API 调用：携带 token，统一错误处理 */
-async function api(method, path, body) {
+$('#toast').addEventListener('click', () => {
+    clearTimeout(toastTimer);
+    $('#toast').classList.add('hidden');
+});
+
+/** 按钮防连点：执行期间禁用并显示 busy 文案，重复触发直接忽略；
+ *  btn 为空（Enter 隐式提交等场景）时直接执行，不中断功能 */
+async function withBusy(btn, fn, busyText = '处理中…') {
+    if (!btn) return fn();
+    if (btn.disabled) return;
+    const old = btn.innerHTML;
+    btn.disabled = true;
+    if (busyText) btn.textContent = busyText;
+    try { return await fn(); }
+    finally { btn.innerHTML = old; btn.disabled = false; }
+}
+
+/** 表单提交统一包装：接管 preventDefault 与提交按钮（e.submitter）的 busy 态，
+ *  各模块 addEventListener('submit', submitBusy(async e => {...})) 一行生效 */
+const submitBusy = handler => e => { e.preventDefault(); withBusy(e.submitter, () => handler(e)); };
+
+/** 表格/面板空态组件：图标 + 说明 + 可选 CTA 按钮（btnJs 为 onclick 内联 JS，经 esc 转义） */
+function emptyState(ico, text, btnText, btnJs) {
+    return `<div class="empty">
+        <div class="empty-ico">${ico}</div>
+        <p class="muted">${esc(text)}</p>
+        ${btnText ? `<button type="button" class="btn primary small" ${btnJs ? `onclick="${esc(btnJs)}"` : ''}>${esc(btnText)}</button>` : ''}
+    </div>`;
+}
+
+/** 统一 API 调用：携带 token，统一错误处理；
+ *  opts.timeout 请求超时毫秒数（默认 60s，传 0 表示不限时，供证书签发/NAT 探测等长任务豁免） */
+async function api(method, path, body, opts) {
+    const { timeout = 60000 } = opts || {};
     const opt = { method, headers: { 'X-Token': TOKEN } };
     if (body !== undefined) {
         opt.headers['Content-Type'] = 'application/json';
         opt.body = JSON.stringify(body);
     }
-    const resp = await fetch(API_BASE + path, opt);
+    let timer = null;
+    if (timeout > 0) {
+        const ctrl = new AbortController();
+        opt.signal = ctrl.signal;
+        timer = setTimeout(() => ctrl.abort(), timeout);
+    }
+    let resp;
+    try {
+        resp = await fetch(API_BASE + path, opt);
+    } catch (e) {
+        throw new Error(e.name === 'AbortError' ? '请求超时，请检查服务与网络后重试' : '网络错误：' + (e.message || '无法连接服务'));
+    }
+    finally { if (timer) clearTimeout(timer); }
     let data = {};
     try { data = await resp.json(); } catch (e) { /* 非 JSON 响应 */ }
     if (resp.status === 401 && !path.endsWith('/login') && !path.endsWith('/check')) {
@@ -67,9 +115,16 @@ const modalStack = [];
  * （如从 Compose 项目容器列表下钻容器详情，关闭详情后回到项目列表）。
  * @param {string} cls 可选宽度样式类，如 'wide'
  */
+let modalReturnFocus = null;   // 打开模态框前持有焦点的元素，关闭后归还（键盘/读屏用户不丢位置）
+
+function focusModal() { $('#modalBox').focus(); }
+
 function modal(title, bodyHtml, cls) {
     const mask = $('#modalMask');
-    if (mask.classList.contains('hidden')) modalStack.length = 0;
+    if (mask.classList.contains('hidden')) {
+        modalStack.length = 0;
+        modalReturnFocus = document.activeElement;
+    }
     else modalStack.push({
         title: $('#modalTitle').textContent,
         body: $('#modalBody').innerHTML,
@@ -79,6 +134,7 @@ function modal(title, bodyHtml, cls) {
     $('#modalBody').innerHTML = bodyHtml;
     $('#modalBox').className = 'modal' + (cls ? ' ' + cls : '');
     mask.classList.remove('hidden');
+    focusModal();
 }
 
 function closeModal() {
@@ -87,9 +143,12 @@ function closeModal() {
         $('#modalTitle').textContent = prev.title;
         $('#modalBody').innerHTML = prev.body;
         $('#modalBox').className = 'modal' + (prev.cls ? ' ' + prev.cls : '');
+        focusModal();
         return;
     }
     $('#modalMask').classList.add('hidden');
+    if (modalReturnFocus && modalReturnFocus.isConnected) modalReturnFocus.focus();
+    modalReturnFocus = null;
 }
 
 /**
@@ -115,6 +174,8 @@ function confirmBox(opts) {
     } = opts;
 
     const mask = $('#confirmMask');
+    // 并发守卫：上一个确认框未关闭时忽略本次调用（快速连点按钮不会叠两层弹窗）
+    if (!mask.classList.contains('hidden')) return Promise.resolve(false);
     const box = mask.querySelector('.confirm-box');
     const okBtn = $('#confirmOk');
     const cancelBtn = $('#confirmCancel');
@@ -129,7 +190,8 @@ function confirmBox(opts) {
     box.style.width = boxWidth || '';
 
     mask.classList.remove('hidden');
-    okBtn.focus();
+    // 危险操作默认聚焦「取消」按钮，防手滑 Enter 直接确认；普通确认仍聚焦「确定」
+    (danger ? cancelBtn : okBtn).focus();
 
     return new Promise(resolve => {
         const done = result => {
@@ -145,7 +207,12 @@ function confirmBox(opts) {
         const onMask = () => {}; // 不再点击遮罩关闭，需主动点击按钮
         const onKey = e => {
             if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
-            else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(true); }
+            else if (e.key === 'Enter') {
+                e.preventDefault(); e.stopPropagation();
+                // 跟随当前焦点：danger 默认聚焦「取消」（Enter=取消），普通确认聚焦「确定」（Enter=确认）；
+                // 焦点不在按钮上时保守回退为确认
+                (document.activeElement === cancelBtn ? cancelBtn : okBtn).click();
+            }
         };
         okBtn.addEventListener('click', onOk);
         cancelBtn.addEventListener('click', onCancel);
@@ -338,11 +405,30 @@ function statusBadge(status) {
     return badge(status, 'warn');
 }
 
+let refreshFn = null, refreshMs = 0;   // 记录当前刷新任务，页面回前台时恢复轮询
+
 function setRefresh(fn, ms) {
     if (refreshTimer) clearInterval(refreshTimer);
     refreshTimer = null;
+    refreshFn = fn || null;
+    refreshMs = fn ? (ms || 10000) : 0;
     if (fn) refreshTimer = setInterval(() => fn().catch(() => { }), ms);
 }
+
+// 页面切到后台时暂停所有轮询（顶栏监控 + 当前页刷新），回前台立即补刷一次并恢复定时
+// （登录页/未进入主界面时不恢复，由 enterApp 重新启动）
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        stopSysMetrics();
+        if (refreshTimer) { clearInterval(refreshTimer); refreshTimer = null; }
+    } else if (!$('#mainView').classList.contains('hidden')) {
+        startSysMetrics();
+        if (refreshFn) {
+            refreshFn().catch(() => { });
+            refreshTimer = setInterval(() => refreshFn().catch(() => { }), refreshMs);
+        }
+    }
+});
 
 /* ---------------- 手机抽屉导航 ----------------
    <768px 时侧栏变为左侧抽屉（CSS 控制），这里只负责开关与遮罩。
@@ -387,22 +473,23 @@ function showLogin() {
 async function enterApp() {
     $('#loginView').classList.add('hidden');
     $('#mainView').classList.remove('hidden');
-    setPage('dashboard');
+    setPage(pageFromHash());
     loadSysInfo();
     startSysMetrics();
 }
 
-$('#loginForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    try {
-        // platform 固定为 pc：面板本身（本机/浏览器）属 PC 平台，
-        // 与 Android 客户端各自独立会话、各自单点登录。
-        const r = await api('POST', '/api/auth/login', { password: $('#loginPwd').value, platform: 'pc' });
-        TOKEN = r.token;
-        localStorage.setItem('nx_token', TOKEN);
-        $('#loginPwd').value = '';
-        enterApp();
-    } catch (err) { toast(err.message, 'err'); }
+$('#loginForm').addEventListener('submit', e => {
+    withBusy($('#loginBtn'), async () => {
+        try {
+            // platform 固定为 pc：面板本身（本机/浏览器）属 PC 平台，
+            // 与 Android 客户端各自独立会话、各自单点登录。
+            const r = await api('POST', '/api/auth/login', { password: $('#loginPwd').value, platform: 'pc' });
+            TOKEN = r.token;
+            localStorage.setItem('nx_token', TOKEN);
+            $('#loginPwd').value = '';
+            enterApp();
+        } catch (err) { toast(err.message, 'err'); }
+    }, '登录中…');
 });
 
 $('#btnLogout').addEventListener('click', async () => {
@@ -444,6 +531,24 @@ if (btnTheme) btnTheme.addEventListener('click', () => setTheme(currentTheme() =
 updateThemeBtn();
 
 $('#modalClose').addEventListener('click', closeModal);
+
+// 模态框键盘交互：Esc 关闭（确认框打开时让路给 confirmBox 自己的捕获监听）；
+// Tab 在弹窗内圈定焦点，不跑到遮罩下方的页面元素上
+document.addEventListener('keydown', e => {
+    if ($('#modalMask').classList.contains('hidden')) return;
+    if (!$('#confirmMask').classList.contains('hidden')) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeModal(); }
+    else if (e.key === 'Tab') {
+        const box = $('#modalBox');
+        const focusables = [...box.querySelectorAll('button, [href], input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"])')]
+            .filter(el => !el.disabled && el.offsetParent !== null);
+        if (!focusables.length) { e.preventDefault(); box.focus(); return; }
+        const first = focusables[0], last = focusables[focusables.length - 1];
+        const cur = document.activeElement;
+        if (e.shiftKey && (cur === first || !box.contains(cur))) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (cur === last || !box.contains(cur))) { e.preventDefault(); first.focus(); }
+    }
+});
 
 async function loadSysInfo() {
     try {
@@ -513,9 +618,9 @@ function stopSysMetrics() {
 /* ---------------- 页面路由 ---------------- */
 
 const PAGE_TITLES = {
-    dashboard: '总览', home: '网站导航', ddns: 'DDNS 域名同步', stun: 'STUN 端口穿透',
+    dashboard: '总览', home: '网站导航', ddns: 'DDNS 同步', stun: 'STUN 穿透',
     monitor: '可用性监控', notify: '通知中心',
-    wol: 'WOL 网络唤醒', cert: 'SSL 证书管理', proxy: '反向代理中心', docker: 'Docker 容器', logs: '操作日志', diag: '内存监控', settings: '系统设置'
+    wol: 'WOL 唤醒', cert: 'SSL 证书', proxy: '代理中心', docker: 'Docker 容器', logs: '操作日志', diag: '内存监控', settings: '系统设置'
 };
 
 const RENDER = {
@@ -524,7 +629,12 @@ const RENDER = {
     wol: renderWol, cert: renderCert, proxy: renderProxy, docker: renderDocker, logs: renderLogs, diag: renderDiag, settings: renderSettings
 };
 
-function setPage(page) {
+function pageFromHash() {
+    const h = location.hash.replace(/^#\/?/, '');
+    return RENDER[h] ? h : 'dashboard';
+}
+
+function renderPage(page) {
     currentPage = page;
     setRefresh(null);
     closeNavDrawer();   // 手机抽屉：选完菜单立即收起
@@ -534,10 +644,31 @@ function setPage(page) {
     if (active) active.scrollIntoView({ block: 'nearest' });
     $('#pageTitle').textContent = PAGE_TITLES[page];
     $('#pageBody').innerHTML = '<p class="muted">加载中...</p>';
-    RENDER[page]().catch(e => { $('#pageBody').innerHTML = `<p style="color:var(--err-fg)">${esc(e.message)}</p>`; });
+    RENDER[page]().catch(e => renderPageError(page, e));
 }
 
-$$('.nav-item').forEach(n => n.addEventListener('click', () => setPage(n.dataset.page)));
+function setPage(page) {
+    // hash 路由：目标与当前 hash 不一致时先写 hash，由 hashchange 统一渲染（支持浏览器前进/后退）
+    if (pageFromHash() !== page) { location.hash = '/' + page; return; }
+    renderPage(page);
+}
+
+function renderPageError(page, e) {
+    $('#pageBody').innerHTML = `<div class="page-error">
+        <div class="empty-ico">💥</div>
+        <p class="page-error-msg">${esc(e.message || '加载失败，请稍后重试')}</p>
+        <button type="button" class="btn primary small" onclick="setPage('${page}')">重试</button>
+    </div>`;
+}
+
+// 导航项已是真实链接：普通点击拦截为 SPA 路由，中键/Ctrl+点击仍可新标签打开
+$$('.nav-item').forEach(n => n.addEventListener('click', e => { e.preventDefault(); setPage(n.dataset.page); }));
+
+// 浏览器前进/后退：按 hash 渲染对应页面
+window.addEventListener('hashchange', () => {
+    const page = pageFromHash();
+    if (page !== currentPage) renderPage(page);
+});
 
 /* ---------------- 启动 ---------------- */
 checkLogin();

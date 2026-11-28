@@ -36,7 +36,7 @@
         <p class="muted">一站式内网节点守护工具</p>
         <form id="loginForm">
             <input type="password" id="loginPwd" placeholder="请输入登录密码" autocomplete="current-password" required>
-            <button type="submit" class="btn primary block">登 录</button>
+            <button type="submit" class="btn primary block" id="loginBtn">登 录</button>
         </form>
         <p class="muted small">首次使用默认密码查看控制台</p>
     </div>
@@ -51,19 +51,19 @@
             <button type="button" class="nav-close" id="btnNavClose" aria-label="关闭菜单">✕</button>
         </div>
         <nav>
-            <a class="nav-item active" data-page="dashboard" title="总览"><span class="nav-ico">📊</span><span class="nav-label">总览</span></a>
-            <a class="nav-item" data-page="home" title="网站导航"><span class="nav-ico">🧭</span><span class="nav-label">网站导航</span></a>
-            <a class="nav-item" data-page="ddns" title="DDNS 同步"><span class="nav-ico">🌐</span><span class="nav-label">DDNS 同步</span></a>
-            <a class="nav-item" data-page="stun" title="STUN 穿透"><span class="nav-ico">🔓</span><span class="nav-label">STUN 穿透</span></a>
-            <a class="nav-item" data-page="monitor" title="可用性监控"><span class="nav-ico">📡</span><span class="nav-label">可用性监控</span></a>
-            <a class="nav-item" data-page="notify" title="通知中心"><span class="nav-ico">🔔</span><span class="nav-label">通知中心</span></a>
-            <a class="nav-item" data-page="wol" title="WOL 唤醒"><span class="nav-ico">⚡</span><span class="nav-label">WOL 唤醒</span></a>
-            <a class="nav-item" data-page="cert" title="SSL 证书"><span class="nav-ico">🔐</span><span class="nav-label">SSL 证书</span></a>
-            <a class="nav-item" data-page="proxy" title="代理中心"><span class="nav-ico">🔀</span><span class="nav-label">代理中心</span></a>
-            <a class="nav-item" data-page="docker" title="Docker 容器"><span class="nav-ico">🐳</span><span class="nav-label">Docker 容器</span></a>
-            <a class="nav-item" data-page="logs" title="操作日志"><span class="nav-ico">📋</span><span class="nav-label">操作日志</span></a>
-            <a class="nav-item" data-page="diag" title="内存监控"><span class="nav-ico">🩺</span><span class="nav-label">内存监控</span></a>
-            <a class="nav-item" data-page="settings" title="系统设置"><span class="nav-ico">⚙️</span><span class="nav-label">系统设置</span></a>
+            <a class="nav-item active" data-page="dashboard" href="#/dashboard" title="总览"><span class="nav-ico">📊</span><span class="nav-label">总览</span></a>
+            <a class="nav-item" data-page="home" href="#/home" title="网站导航"><span class="nav-ico">🧭</span><span class="nav-label">网站导航</span></a>
+            <a class="nav-item" data-page="ddns" href="#/ddns" title="DDNS 同步"><span class="nav-ico">🌐</span><span class="nav-label">DDNS 同步</span></a>
+            <a class="nav-item" data-page="stun" href="#/stun" title="STUN 穿透"><span class="nav-ico">🔓</span><span class="nav-label">STUN 穿透</span></a>
+            <a class="nav-item" data-page="monitor" href="#/monitor" title="可用性监控"><span class="nav-ico">📡</span><span class="nav-label">可用性监控</span></a>
+            <a class="nav-item" data-page="notify" href="#/notify" title="通知中心"><span class="nav-ico">🔔</span><span class="nav-label">通知中心</span></a>
+            <a class="nav-item" data-page="wol" href="#/wol" title="WOL 唤醒"><span class="nav-ico">⚡</span><span class="nav-label">WOL 唤醒</span></a>
+            <a class="nav-item" data-page="cert" href="#/cert" title="SSL 证书"><span class="nav-ico">🔐</span><span class="nav-label">SSL 证书</span></a>
+            <a class="nav-item" data-page="proxy" href="#/proxy" title="代理中心"><span class="nav-ico">🔀</span><span class="nav-label">代理中心</span></a>
+            <a class="nav-item" data-page="docker" href="#/docker" title="Docker 容器"><span class="nav-ico">🐳</span><span class="nav-label">Docker 容器</span></a>
+            <a class="nav-item" data-page="logs" href="#/logs" title="操作日志"><span class="nav-ico">📋</span><span class="nav-label">操作日志</span></a>
+            <a class="nav-item" data-page="diag" href="#/diag" title="内存监控"><span class="nav-ico">🩺</span><span class="nav-label">内存监控</span></a>
+            <a class="nav-item" data-page="settings" href="#/settings" title="系统设置"><span class="nav-ico">⚙️</span><span class="nav-label">系统设置</span></a>
         </nav>
         <div class="sidebar-foot">
             <span id="sysInfo" class="muted small"></span>
@@ -89,8 +89,8 @@
 
 <!-- 通用模态框 -->
 <div id="modalMask" class="modal-mask hidden">
-    <div class="modal" id="modalBox">
-        <div class="modal-head"><span id="modalTitle"></span><span class="modal-close" id="modalClose">✕</span></div>
+    <div class="modal" id="modalBox" role="dialog" aria-modal="true" aria-labelledby="modalTitle" tabindex="-1">
+        <div class="modal-head"><span id="modalTitle"></span><button type="button" class="modal-close" id="modalClose" aria-label="关闭">✕</button></div>
         <div id="modalBody" class="modal-body"></div>
     </div>
 </div>
@@ -109,7 +109,7 @@
 </div>
 
 <!-- 轻提示 -->
-<div id="toast" class="toast hidden"></div>
+<div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
 <!-- 各菜单模块脚本，须先于 app.js 加载；defer 保证按文档顺序执行且不阻塞 HTML 解析 -->
 <script defer src="js/dashboard.js"></script>
