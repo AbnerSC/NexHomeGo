@@ -12,7 +12,7 @@ import (
 	"NexHomeGo/internal/web"
 )
 
-// 反向代理中心管理服务（管理面）。逐一复刻 Java ProxyService：
+// 代理中心管理服务（管理面）。逐一复刻 Java ProxyService：
 // 全局开关/端口设置（存 app_config，前缀 proxy.）、站点 CRUD 与校验、
 // 状态与证书清单查询、缓存清理；站点/证书变更后触发引擎热更新，
 // 端口/开关变更重启监听引擎。转发数据面全部在 engine.go/handler.go。

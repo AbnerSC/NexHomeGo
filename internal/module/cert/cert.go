@@ -42,7 +42,7 @@ const renewAheadDays = 21
 // defaultSaveDir 默认证书保存目录（与 Docker 部署的数据目录一致）：任务未填写 save_dir 时使用。
 const defaultSaveDir = "/app/data/ssl"
 
-// proxyCertRenewed 反向代理中心证书热加载钩子（proxy 模块落地后由 main 注入，等价 Java ProxyService.onCertRenewed）。
+// proxyCertRenewed 代理中心证书热加载钩子（proxy 模块落地后由 main 注入，等价 Java ProxyService.onCertRenewed）。
 var proxyCertRenewed func()
 
 // SetProxyCertRenewedHook 注入代理模块的证书热加载回调。
@@ -619,7 +619,7 @@ func finalizeAndDownload(taskID int64, task *core.Row, client *acmeClient, order
 		leaf.NotBefore.UTC(), leaf.NotAfter.UTC())
 	// HTTPS 正在使用该证书时自动重启 Web 服务，加载续期后的新证书
 	web.OnCertRenewed(taskID)
-	// 反向代理中心：热加载证书库，使 SNI 立即用上续期后的新证书
+	// 代理中心：热加载证书库，使 SNI 立即用上续期后的新证书
 	if proxyCertRenewed != nil {
 		proxyCertRenewed()
 	}

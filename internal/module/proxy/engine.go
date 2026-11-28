@@ -138,7 +138,7 @@ func engineStart(c engineCfg) (string, error) {
 func getConfigForClient(chi *tls.ClientHelloInfo) (*tls.Config, error) {
 	cert, h2 := forSNI(chi.ServerName, currentSites())
 	if cert == nil {
-		core.LogWarn(core.LogProxy, "SNI 域名 "+chi.ServerName+" 无可用证书（证书库为空，请在 SSL 证书管理中签发）")
+		core.LogWarn(core.LogProxy, "SNI 域名 "+chi.ServerName+" 无可用证书（证书库为空，请在 SSL 证书中签发）")
 		return nil, fmt.Errorf("无可用证书")
 	}
 	next := []string{"http/1.1"}

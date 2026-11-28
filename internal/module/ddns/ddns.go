@@ -14,7 +14,7 @@ import (
 	"NexHomeGo/internal/web"
 )
 
-// DDNS 域名同步服务（复刻 Java DdnsService）。
+// DDNS 同步服务（复刻 Java DdnsService）。
 // 负责同步任务的增删改查、定时/手动同步调度，并对接阿里云云解析与 ESA。
 // 同步逻辑：解析当前 IP -> 与线上解析记录比对 -> 不一致时调用 OpenAPI 更新 -> 记录状态与日志。
 // 调度与 monitor 相同：每任务独立可取消 goroutine，同步串行执行且 SYNCING 防重入兜底。

@@ -12,7 +12,7 @@ import (
 
 // 访问与安全配置（HTTP 端口 / HTTPS / 安全入口），持久化在 app_config（key 前缀 web.），
 // 优先级高于 nexhome.properties 引导配置；由系统设置页修改，保存后进程内重启生效，绑定失败自动回滚。
-// HTTPS 证书复用「SSL 证书管理」已签发任务证书（PEM）：可指定任务，或在全部有效证书中自动挑选有效期最长的一张。
+// HTTPS 证书复用「SSL 证书」已签发任务证书（PEM）：可指定任务，或在全部有效证书中自动挑选有效期最长的一张。
 
 const (
 	KeyPort          = "web.port"
@@ -158,7 +158,7 @@ func ResolveCertFile(certTaskID int64) (*CertInfo, error) {
 			return info, nil // 文件缺失/解析失败则尝试下一张
 		}
 	}
-	return nil, core.NewBadRequest("未找到已签发且未过期的证书，请先在「SSL 证书管理」中申请，或指定证书任务")
+	return nil, core.NewBadRequest("未找到已签发且未过期的证书，请先在「SSL 证书」中申请，或指定证书任务")
 }
 
 func certInfoOf(task *core.Row) (*CertInfo, error) {

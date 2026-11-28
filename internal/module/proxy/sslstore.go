@@ -13,7 +13,7 @@ import (
 	"NexHomeGo/internal/core"
 )
 
-// SSL 证书自动适应仓库：扫描「SSL 证书管理」中磁盘上已存在可用证书的任务，
+// SSL 证书自动适应仓库：扫描「SSL 证书」中磁盘上已存在可用证书的任务，
 // 构建域名（含通配）-> 证书映射，供 HTTPS 监听经 SNI 自动选证。
 // 证书文件布局与面板 HTTPS 一致：data/certs/task-{id}/ 下 domain.key.pem（PKCS8 私钥）
 // + fullchain.pem（缺失回退 cert.pem）；任务行带 cert_dir 时按该目录读取，

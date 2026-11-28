@@ -193,7 +193,7 @@ i18n:
   zh-CN:
     name: NexHome｜联枢
     description: >-
-      一站式内网节点守护工具：DDNS 域名同步、STUN 端口穿透、WOL 网络唤醒、
+      一站式内网节点守护工具：DDNS 同步、STUN 穿透、WOL 唤醒、
       SSL 证书自动申请续期、网站导航、Docker 容器管理运维、服务可用性监控、
       统一告警通知与状态仪表盘。单进程轻量服务，数据全部本地存储。
     author: AbnerSC
