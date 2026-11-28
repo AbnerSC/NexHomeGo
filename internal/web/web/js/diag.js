@@ -16,8 +16,8 @@ function fmtDiagMB(mb) {
 }
 
 /** 分解表的一行：标签 + 进度条（used/total）+ 文本值。
-    neutral 为真时按构成占比展示、不按阈值告警着色（RSS 满格红色并无告警语义），统一青色；
-    仅“容器上限”这类真实健康比例才按占比着色（≥85% 红 / ≥60% 橙）。 */
+    neutral 为真时按构成占比展示、不按阈值告警着色，统一青色；
+    仅「内存占用」（设有容器上限时）是真实健康比例，按占比着色（≥85% 红 / ≥60% 橙）。 */
 function diagBar(label, used, total, text, cls, neutral) {
     const pct = total > 0 ? Math.min(100, Math.round(Math.max(0, used) * 100 / total)) : 0;
     const color = neutral ? 'var(--cyan)' : pct >= 85 ? 'var(--red)' : pct >= 60 ? 'var(--orange)' : 'var(--cyan)';
@@ -132,22 +132,24 @@ function bindDiagChart() {
     });
 }
 
-/** 实时内存分解：RSS 为进程总占用（分母），堆/栈/Sys 为其构成占比（中性色，不表告警）；
-    仅“容器上限”行按真实占比着色，才是需要关注健康的指标 */
+/** 实时内存概览（三行）：「内存占用」= 进程 RSS 对照容器上限，唯一健康指标（按占比着色）；
+    Go 运行时构成（堆存活/已申请、栈、Sys 合计、对象数）合并为一行文本明细，供排障参考；
+    协程 / GC 为运行活动行 */
 function diagLive(s, rt) {
-    const rss = Number(s.rss) > 0 ? Number(s.rss) : 0; // 作为堆/栈/运行时的分母（进程总占用视角）
+    const rss = Number(s.rss) > 0 ? Number(s.rss) : 0;
     const lim = Number(s.memLimit); // 容器内存上限（MB），cgroup 不可读/无限制时为负
     const up = rt.uptimeSec || 0;
     const upTxt = `${Math.floor(up / 3600)}h${Math.floor(up % 3600 / 60)}m`;
+    // RSS 与容器上限合并为一行：有上限按真实占比着色（健康语义）；无上限退化为中性满格（无可对照配额）
+    const memRow = lim > 0
+        ? diagBar('内存占用', rss, lim, `${fmtDiagMB(s.rss)} / ${fmtDiagMB(lim)}`)
+        : diagBar('内存占用', rss, rss, fmtDiagMB(s.rss) + (s.rss < 0 ? '（非 Linux 不可读）' : '（进程总占用）'), '', true);
     return `
       <div class="panel">
         <h3 style="font-size:14px;margin-bottom:12px">当前实时内存</h3>
         <div class="table-scroll"><table style="min-width:560px">
-          ${diagBar('进程 RSS', rss, rss, fmtDiagMB(s.rss) + (s.rss < 0 ? '（非 Linux 不可读）' : '（进程总占用）'), '', true)}
-          ${lim > 0 ? diagBar('容器上限', rss, lim, `${fmtDiagMB(s.rss)} / ${fmtDiagMB(lim)}`) : ''}
-          ${diagBar('Go 堆', s.heap, rss, `${fmtDiagMB(s.heap)} / 已申请 ${fmtDiagMB(s.heapSys)} / ${(s.heapObj || 0).toLocaleString()} 个对象`, '', true)}
-          ${diagBar('协程栈', s.stack, rss, fmtDiagMB(s.stack), '', true)}
-          ${diagBar('运行时合计（Sys）', s.sys, rss, fmtDiagMB(s.sys), '', true)}
+          ${memRow}
+          <tr><th>Go 运行时</th><td></td><td class="diag-val">堆 ${fmtDiagMB(s.heap)} / 已申请 ${fmtDiagMB(s.heapSys)} · 栈 ${fmtDiagMB(s.stack)} · Sys ${fmtDiagMB(s.sys)} · ${(s.heapObj || 0).toLocaleString()} 个对象</td></tr>
           <tr><th>协程 / GC</th><td></td><td class="diag-val">${s.thr || 0} 协程 · GC ${s.gc || 0} 次 / ${s.gcMs || 0} ms</td></tr>
         </table></div>
         <div class="small muted" style="margin-top:8px">
