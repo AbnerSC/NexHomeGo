@@ -228,7 +228,7 @@ func registerSystemRoutes() {
 		info := core.NewRow()
 		info.Set("name", "NexHome 联枢")
 		info.Set("version", core.Version)
-		info.Set("javaVersion", "go"+strings.TrimPrefix(runtime.Version(), "go"))
+		info.Set("runtimeVersion", "go"+strings.TrimPrefix(runtime.Version(), "go"))
 		info.Set("os", OSDisplay())
 		info.Set("port", HTTPPort())
 		info.Set("httpsEnabled", HTTPSActive())

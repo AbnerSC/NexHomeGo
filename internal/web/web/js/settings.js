@@ -44,7 +44,7 @@ async function renderSettings() {
         <h3 style="font-size:14px;margin-bottom:12px">系统信息</h3>
         <table>
           <tr><th style="width:120px">版本</th><td>${esc(info.version || '')}</td></tr>
-          <tr><th>Go 运行时</th><td>${esc(info.javaVersion || '')}</td></tr>
+          <tr><th>Go 运行时</th><td>${esc(info.runtimeVersion || '')}</td></tr>
           <tr><th>操作系统</th><td>${esc(info.os || '')}</td></tr>
           <tr><th>运行时长</th><td>${Math.floor((info.uptimeSec || 0) / 3600)} 小时 ${Math.floor((info.uptimeSec || 0) % 3600 / 60)} 分钟</td></tr>
           <tr><th>内存占用</th><td>${metrics.memUsedMB != null ? `${fmtMB(metrics.memUsedMB)} / ${fmtMB(metrics.memTotalMB)}（${memPct}%）` : ''}</td></tr>

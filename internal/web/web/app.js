@@ -553,7 +553,7 @@ document.addEventListener('keydown', e => {
 async function loadSysInfo() {
     try {
         const i = await api('GET', '/api/system/info');
-        $('#sysInfo').textContent = `v${i.version} · ${i.javaVersion}`;
+        $('#sysInfo').textContent = `v${i.version} · ${i.runtimeVersion}`;
     } catch (e) { /* ignore */ }
 }
 
