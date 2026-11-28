@@ -3,8 +3,14 @@
 
 let navSmartMode = null;          // null=自动, 'lan'/'wan' 手动
 let netSourceLan = null;          // 服务端按连接源 IP 识别的访问来源（null=未知，回退 hostname 判断）
+let netSourceIP = '';             // 服务端识别出的来源 IP（悬停提示用）
 let navProbeUrl = '';             // 内网探测链接（如路由器管理地址），空=未启用
 let navProbeLan = null;           // 浏览器探测内网链接的结果（true=可达/处于内网，false=不可达，null=未探测）
+
+// 导航数据与图标分析缓存：内外网切换、磁贴重绘直接复用，不发请求、不重复分析，切换即时生效
+let navItems = [];                // /api/nav/items 全量条目（进入首页或管理视图时刷新）
+let navCfg = {};                  // /api/nav/settings 配置（内网探测链接 / 背景图）
+const navIconMeta = new Map();    // 图标展示 URL -> {shape, accent}（null=分析失败，缓存避免反复重试）
 
 /** 图标展示地址：本地图标存的是相对 URL（/nav-icons/xxx），安全入口模式下需补上 API 前缀才能命中路由 */
 function iconSrc(u) {
@@ -100,6 +106,7 @@ function currentNetMode() {
     return isLanVisit() ? 'lan' : 'wan';
 }
 
+/** 首页渲染：只在进入页面时拉一次数据，之后内外网切换/磁贴重绘全部走缓存 */
 async function renderHome() {
     const [items, src, cfg] = await Promise.all([
         api('GET', '/api/nav/items'),
@@ -107,19 +114,26 @@ async function renderHome() {
         api('GET', '/api/net/source').catch(() => null),
         api('GET', '/api/nav/settings').catch(() => ({}))
     ]);
-    if (src && typeof src.lan === 'boolean') netSourceLan = src.lan;
-    navProbeUrl = (cfg && cfg.lanProbeUrl) || '';
-    // 自动模式下先探测内网链接再渲染：探测超时/失败按不可达处理，不影响正常出图时间（最坏多等一个超时时长）
-    navProbeLan = (!navSmartMode && navProbeUrl) ? await probeLanUrl() : null;
+    if (src && typeof src.lan === 'boolean') { netSourceLan = src.lan; netSourceIP = src.ip || ''; }
+    navItems = items;
+    navCfg = cfg || {};
+    navProbeUrl = navCfg.lanProbeUrl || '';
+    // 自动模式且从未探测过时先探测再渲染（结果全局缓存，后续切换/恢复自动直接复用，不再等待）
+    if (!navSmartMode && navProbeUrl && navProbeLan === null) navProbeLan = await probeLanUrl();
+    await renderNavView();
+}
+
+/** 导航视图渲染（数据/图标分析全走缓存）：内外网切换零请求即时生效 */
+async function renderNavView() {
     const mode = currentNetMode();
     const autoLan = isLanVisit();
     // 分段按钮悬停提示：自动模式展示识别依据，手动模式提示如何恢复
     const basis = navProbeLan !== null ? '识别依据：浏览器探测 ' + navProbeUrl + (autoLan ? ' 可达' : ' 不可达')
-        : (src && src.ip ? '识别依据来源 IP：' + src.ip : '');
+        : (netSourceIP ? '识别依据来源 IP：' + netSourceIP : '');
     const segTitle = navSmartMode ? '已手动指定地址类型，点「自动」恢复自动识别'
         : (basis || '自动模式：按访问来源 / 内网探测结果自动选择内网或外网地址');
-    // 背景图：系统内相对路径补 API 前缀（安全入口模式），外部直链原样使用；经 CSS 变量交给 ::before 模糊渲染
-    const bg = (cfg && cfg.bgUrl) || '';
+    // 背景图：系统内相对路径补 API 前缀（安全入口模式），外部直链原样使用；经 CSS 变量交给 ::before 渲染
+    const bg = (navCfg && navCfg.bgUrl) || '';
     const bgAttr = bg ? ` style="--nav-bg:url('${esc(iconSrc(bg))}')"` : '';
     let html = `
       <div class="nav-page${bg ? ' has-bg' : ''}"${bgAttr}>
@@ -133,62 +147,170 @@ async function renderHome() {
         <button class="btn small" onclick="renderNavManage()">🛠 管理导航</button>
         <button class="btn primary small" onclick="navForm()">＋ 新增导航</button>
       </div>`;
-    if (!items.length) {
+    if (!navItems.length) {
         html += '<div class="panel"><p class="muted">暂无导航条目，点击右上角「新增导航」添加。</p></div>';
     } else {
-        // 先收集有效磁贴，再并发分析图标形状/主色（限时、失败回退通用框），保证一次渲染到位不跳动
-        const tiles = [];
-        for (const it of items.filter(i => i.enabled === 1)) {
-            const lanFirst = mode === 'lan';
-            // 当前模式无对应地址时回退到另一地址（两地址允许只填其一）
-            const preferred = lanFirst ? it.lan_url : it.wan_url;
-            const url = preferred || (lanFirst ? it.wan_url : it.lan_url);
-            if (!url) continue;
-            const fallback = !preferred;
-            const kind = (preferred ? lanFirst : !lanFirst) ? '内网地址' : '外网地址';
-            const tip = [it.description, (fallback ? '回退' : '') + kind + '：' + url].filter(Boolean).join('\n');
-            tiles.push({ it, url, tip });
-        }
-        const metas = await Promise.all(tiles.map(t => t.it.icon_url ? analyzeIcon(iconSrc(t.it.icon_url)) : null));
-        html += '<div class="nav-grid">';
-        tiles.forEach((t, i) => {
-            const meta = metas[i];
-            // 形状类：分析成功用判定结果；有图标但分析失败用通用淡底框；无图标用 emoji 框
-            const shapeCls = t.it.icon_url ? (meta ? meta.shape : 'is-auto') : 'is-emoji';
-            // 每卡主色仅用于图标底托着色与悬停描边；分析失败时回落为品牌蓝（与 CSS 默认 --tile-accent 一致）
-            const accent = meta ? meta.accent : '0,113,227';
-            const icon = t.it.icon_url
-                ? `<img src="${esc(iconSrc(t.it.icon_url))}" onerror="this.replaceWith(document.createTextNode('🌍'))">`
-                : '🌍';
-            html += `
-            <div class="nav-tile" style="--tile-accent:${accent}" title="${esc(t.tip)}" onclick="window.open(${jsq(t.url)},'_blank')">
-              <div class="tile-actions">
-                <button class="btn small" onclick="event.stopPropagation();navForm(${t.it.id})">编辑</button>
-                <button class="btn small danger" onclick="event.stopPropagation();navDelete(${t.it.id})">删除</button>
-              </div>
-              <div class="tile-icon ${shapeCls}">${icon}</div>
-              <div class="tile-name">${esc(t.it.name)}</div>
-            </div>`;
-        });
+        const tiles = buildTiles(mode);
+        const metas = await Promise.all(tiles.map(iconMetaOf));
+        html += '<div class="nav-grid" id="navGrid">';
+        tiles.forEach((t, i) => { html += tileHtml(t, metas[i]); });
         html += '</div>';
     }
     html += '</div>';
     $('#pageBody').innerHTML = html;
+    bindNavGridEvents();
 }
 
-window.switchNetMode = m => { navSmartMode = m; renderHome(); };
+/** 按当前模式把启用条目换算成磁贴（内/外网地址缺失自动回退另一侧） */
+function buildTiles(mode) {
+    const tiles = [];
+    for (const it of navItems.filter(i => i.enabled === 1)) {
+        const lanFirst = mode === 'lan';
+        const preferred = lanFirst ? it.lan_url : it.wan_url;
+        const url = preferred || (lanFirst ? it.wan_url : it.lan_url);
+        if (!url) continue;
+        const fallback = !preferred;
+        const kind = (preferred ? lanFirst : !lanFirst) ? '内网地址' : '外网地址';
+        const tip = [it.description, (fallback ? '回退' : '') + kind + '：' + url].filter(Boolean).join('\n');
+        tiles.push({ it, url, tip });
+    }
+    return tiles;
+}
+
+/** 图标分析（带缓存）：同一图标只在首次进页面时分析一次，模式切换/重绘零开销 */
+async function iconMetaOf(t) {
+    if (!t.it.icon_url) return null;
+    const u = iconSrc(t.it.icon_url);
+    if (!navIconMeta.has(u)) navIconMeta.set(u, await analyzeIcon(u));
+    return navIconMeta.get(u);
+}
+
+/** 单个磁贴 HTML：SunPanel 风格（圆角方块图标 + 名称直接浮在背景上，无卡片容器）；
+    bg_color 空=默认白底方块 / transparent=按图标原始形状展示 / #hex=自定义底板色 */
+function tileHtml(t, meta) {
+    const bgc = (t.it.bg_color || '').trim();
+    let shapeCls;
+    if (!t.it.icon_url) shapeCls = 'is-emoji';                                 // 无图标：emoji + 主色淡底
+    else if (bgc === 'transparent') shapeCls = meta ? meta.shape : 'is-auto';  // 透明底板：原样展示
+    else shapeCls = 'is-tiled';                                                // 统一圆角底板（默认白 / 自定义色）
+    const accent = meta ? meta.accent : '0,113,227';
+    const bgVar = /^#/.test(bgc) ? `;--tile-bg:${esc(bgc)}` : '';
+    const icon = t.it.icon_url
+        ? `<img src="${esc(iconSrc(t.it.icon_url))}" onerror="this.replaceWith(document.createTextNode('🌍'))">`
+        : '🌍';
+    return `
+        <div class="nav-tile" style="--tile-accent:${accent}${bgVar}" data-id="${t.it.id}" data-url="${esc(t.url)}" title="${esc(t.tip)}">
+          <div class="tile-icon ${shapeCls}">${icon}</div>
+          <div class="tile-name">${esc(t.it.name)}</div>
+        </div>`;
+}
+
+/** 内外网切换：数据与图标分析全部来自缓存，重绘磁贴区零请求即时生效 */
+window.switchNetMode = m => {
+    navSmartMode = m;
+    renderNavView();
+    // 恢复自动且从未探测过：先用现有依据立即渲染，探测完成后判定有变化再无刷新重绘
+    if (m === null && navProbeUrl && navProbeLan === null) {
+        const fallbackLan = isLanVisit();
+        probeLanUrl().then(r => {
+            navProbeLan = r;
+            if (navSmartMode === m && isLanVisit() !== fallbackLan) renderNavView();
+        });
+    }
+};
+
+/* ---------------- 磁贴交互：单击打开 + 右键/长按菜单（模仿 SunPanel） ---------------- */
+
+let navCtxSuppressClick = false;   // 长按唤出菜单后拦截随后触发的 click（避免误开链接）
+let navCtxMenuEl = null;           // 当前打开的右键菜单
+
+function closeNavCtxMenu() {
+    if (navCtxMenuEl) { navCtxMenuEl.remove(); navCtxMenuEl = null; }
+}
+
+/** 磁贴右键菜单：打开链接 / 编辑 / 删除；触屏用长按唤出 */
+function openNavCtxMenu(x, y, tile) {
+    closeNavCtxMenu();
+    const menu = document.createElement('div');
+    menu.className = 'ctx-menu';
+    menu.innerHTML = `
+        <div class="ctx-item" data-act="open">🔗 打开链接</div>
+        <div class="ctx-item" data-act="edit">✏️ 编辑</div>
+        <div class="ctx-item danger" data-act="del">🗑️ 删除</div>`;
+    document.body.appendChild(menu);
+    // 定位：贴右/下边缘时向内翻转，避免出屏
+    const r = menu.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + 'px';
+    menu.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) + 'px';
+    const id = Number(tile.dataset.id);
+    const url = tile.dataset.url;
+    menu.addEventListener('mousedown', e => {
+        const item = e.target.closest('.ctx-item');
+        if (!item) return;
+        closeNavCtxMenu();
+        if (item.dataset.act === 'open') window.open(url, '_blank');
+        else if (item.dataset.act === 'edit') navForm(id);
+        else navDelete(id);
+    });
+    navCtxMenuEl = menu;
+}
+
+/** 磁贴事件委托：单击开链接、右键/触屏长按出菜单 */
+function bindNavGridEvents() {
+    const grid = $('#navGrid');
+    if (!grid) return;
+    grid.addEventListener('click', e => {
+        if (navCtxSuppressClick) { navCtxSuppressClick = false; return; }
+        const tile = e.target.closest('.nav-tile');
+        if (tile) window.open(tile.dataset.url, '_blank');
+    });
+    grid.addEventListener('contextmenu', e => {
+        const tile = e.target.closest('.nav-tile');
+        if (!tile) return;
+        e.preventDefault();
+        openNavCtxMenu(e.clientX, e.clientY, tile);
+    });
+    // 触屏长按 ≈ 右键：按住 550ms 出菜单；期间滑动视为滚动，取消
+    let pressTimer = null, pressTile = null, pressXY = [0, 0];
+    grid.addEventListener('touchstart', e => {
+        const tile = e.target.closest('.nav-tile');
+        if (!tile || e.touches.length !== 1) return;
+        pressTile = tile;
+        pressXY = [e.touches[0].clientX, e.touches[0].clientY];
+        pressTimer = setTimeout(() => {
+            openNavCtxMenu(pressXY[0], pressXY[1], pressTile);
+            navCtxSuppressClick = true;   // 长按结束后浏览器还会补一次 click，拦下
+        }, 550);
+    }, { passive: true });
+    const cancelPress = () => { clearTimeout(pressTimer); pressTimer = null; };
+    grid.addEventListener('touchmove', cancelPress, { passive: true });
+    grid.addEventListener('touchend', cancelPress, { passive: true });
+    grid.addEventListener('touchcancel', cancelPress, { passive: true });
+}
+
+// 点外/滚动/窗口尺寸变化/Esc 关闭右键菜单（捕获阶段，先于页面内其他点击逻辑）
+document.addEventListener('mousedown', e => {
+    if (navCtxMenuEl && !navCtxMenuEl.contains(e.target)) closeNavCtxMenu();
+}, true);
+document.addEventListener('scroll', closeNavCtxMenu, true);
+window.addEventListener('resize', closeNavCtxMenu);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeNavCtxMenu(); });
 
 /** 导航管理视图（支持拖拽排序） */
 async function renderNavManage() {
     const items = await api('GET', '/api/nav/items');
-    let rows = items.map(it => `
+    navItems = items;   // 同步缓存：右键菜单/表单直接读缓存，不再重复拉取
+    let rows = items.map(it => {
+        const bgc = (it.bg_color || '').trim();
+        const thumbBg = /^#/.test(bgc) ? ` style="background:${esc(bgc)}"` : '';
+        return `
         <tr draggable="true" data-id="${it.id}" class="drag-row">
           <td class="no-label"><div style="display:flex;align-items:center;gap:6px">
             <span style="cursor:move" title="拖动排序">⠿</span>
             <button type="button" class="btn small icon nav-move-up" title="上移" onclick="navMove(${it.id},-1)">↑</button>
             <button type="button" class="btn small icon nav-move-down" title="下移" onclick="navMove(${it.id},1)">↓</button>
           </div></td>
-          <td data-label="图标">${it.icon_url ? `<img class="nav-thumb" src="${esc(iconSrc(it.icon_url))}" onerror="this.replaceWith(document.createTextNode('🌍'))">` : ''}</td>
+          <td data-label="图标">${it.icon_url ? `<img class="nav-thumb"${thumbBg} src="${esc(iconSrc(it.icon_url))}" onerror="this.replaceWith(document.createTextNode('🌍'))">` : ''}</td>
           <td data-label="名称">${esc(it.name)}</td>
           <td class="small muted" data-label="内网">${esc(it.lan_url) || '-'}</td>
           <td class="small muted" data-label="外网">${esc(it.wan_url) || '-'}</td>
@@ -197,7 +319,8 @@ async function renderNavManage() {
             <button class="btn small" onclick="navForm(${it.id})">编辑</button>
             <button class="btn small danger" onclick="navDelete(${it.id})">删除</button>
           </td>
-        </tr>`).join('');
+        </tr>`;
+    }).join('');
     $('#pageBody').innerHTML = `
       <div class="toolbar">
         <button class="btn small" onclick="renderHome()">← 返回卡片</button>
@@ -440,7 +563,14 @@ window.navImageDelete = async url => {
 
 /** 导航新增/编辑表单 */
 window.navForm = async (id) => {
-    const it = id ? (await api('GET', '/api/nav/items')).find(x => x.id === id) : {};
+    // 优先读缓存（进入首页/管理视图时已拉取），缓存未命中再拉一次
+    let it = id ? navItems.find(x => x.id === id) : null;
+    if (id && !it) it = await api('GET', '/api/nav/items').then(list => list.find(x => x.id === id));
+    it = it || {};
+    const bgc = (it.bg_color || '').trim();
+    // 图标底板色板：首项=默认白底，透明=按图标原始形状展示，其余为预设色，末项取色器自定义
+    const SWATCHES = ['', 'transparent', '#ffffff', '#f2f4f8', '#2b3644', '#3478f6', '#48cfcb', '#30d158', '#ff9500', '#bf5af2'];
+    const swatchTitle = v => v === '' ? '默认（白色圆角方块）' : v === 'transparent' ? '透明（图标原样展示）' : v;
     modal(id ? '编辑导航' : '新增导航', `
       <form id="navFormEl" class="form-grid">
         <div class="field"><label>网站名称 <b>*</b></label><input name="name" required value="${esc(it.name || '')}"></div>
@@ -456,6 +586,14 @@ window.navForm = async (id) => {
             </div>
             <input type="file" id="navIconFile" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/x-icon" hidden>
           </div>
+        </div>
+        <div class="field full"><label>图标背景色</label>
+          <input type="hidden" name="bg_color" id="navBgColorVal" value="${esc(bgc)}">
+          <div class="bg-pick" id="navBgPick">
+            ${SWATCHES.map(v => `<button type="button" class="bg-swatch${v === 'transparent' ? ' sw-trans' : v ? '' : ' sw-default'}" data-v="${v}" style="${v && v !== 'transparent' ? '--sw:' + esc(v) : ''}" title="${swatchTitle(v)}"></button>`).join('')}
+            <label class="bg-swatch sw-custom" title="自定义颜色"><input type="color" id="navBgColorPick" value="#4a90d9"></label>
+          </div>
+          <div class="small muted">图标底板颜色：默认白色圆角方块；「透明」按图标原始形状展示；也可选自定义颜色。</div>
         </div>
         <div class="field full"><label>描述文字</label><input name="description" value="${esc(it.description || '')}"></div>
         <div class="field full"><label>内网访问地址 <span class="muted small">（与外网地址至少填一项）</span></label><input name="lan_url" placeholder="http://192.168.1.10:8080" value="${esc(it.lan_url || '')}"></div>
@@ -478,6 +616,27 @@ window.navForm = async (id) => {
     };
     syncIconPreview();
     iconInput.addEventListener('input', syncIconPreview);
+    // 图标背景色：色板点选 / 取色器联动，同步高亮与预览底色
+    const bgVal = $('#navBgColorVal');
+    const bgPick = $('#navBgPick');
+    const colorPick = $('#navBgColorPick');
+    const syncBgPick = () => {
+        const v = bgVal.value.trim();
+        bgPick.querySelectorAll('.bg-swatch').forEach(b => b.classList.toggle('active', (b.dataset.v || '') === v));
+        if (/^#[0-9a-fA-F]+$/.test(v)) {
+            colorPick.value = v.length === 4 ? '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3] : v;
+        }
+        // 预览底色与磁贴一致：自定义色原样；透明露出透明底；默认项跟随当前主题底板色
+        iconPreview.style.background = /^#/.test(v) ? v : (v === 'transparent' ? 'transparent' : 'var(--tile-default-bg)');
+    };
+    bgPick.addEventListener('click', e => {
+        const b = e.target.closest('.bg-swatch');
+        if (!b || b.classList.contains('sw-custom')) return;   // 自定义色由 color input 的 input 事件接管
+        bgVal.value = b.dataset.v;
+        syncBgPick();
+    });
+    colorPick.addEventListener('input', () => { bgVal.value = colorPick.value; syncBgPick(); });
+    syncBgPick();
     $('#navIconUploadBtn').addEventListener('click', () => $('#navIconFile').click());
     $('#navIconClearBtn').addEventListener('click', () => { iconInput.value = ''; syncIconPreview(); });
     $('#navIconFile').addEventListener('change', async e => {
@@ -501,6 +660,7 @@ window.navForm = async (id) => {
         const body = {
             name: f.get('name').trim(), icon_url: f.get('icon_url').trim(), description: f.get('description').trim(),
             lan_url: f.get('lan_url').trim(), wan_url: f.get('wan_url').trim(),
+            bg_color: (f.get('bg_color') || '').trim(),
             weight: Number(f.get('weight') || 0), enabled: f.get('enabled') === 'true'
         };
         if (!body.lan_url && !body.wan_url) { toast('内网地址与外网地址至少填写一个', 'err'); return; }

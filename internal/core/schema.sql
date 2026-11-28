@@ -174,6 +174,7 @@ CREATE TABLE IF NOT EXISTS cert_task (
 );
 
 -- 网站导航条目表（同时配置内网 / 外网两套地址）
+-- bg_color  : 图标底板颜色，空=默认白底方块 / transparent=无底板原样展示 / #rgb #rrggbb=自定义色
 CREATE TABLE IF NOT EXISTS nav_item (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,
@@ -181,6 +182,7 @@ CREATE TABLE IF NOT EXISTS nav_item (
     description TEXT,
     lan_url     TEXT NOT NULL,
     wan_url     TEXT NOT NULL,
+    bg_color    TEXT,
     weight      INTEGER NOT NULL DEFAULT 0,
     enabled     INTEGER NOT NULL DEFAULT 1,
     created_at  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))

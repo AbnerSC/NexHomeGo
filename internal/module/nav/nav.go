@@ -24,6 +24,9 @@ const (
 // 本地图片文件名白名单：字母/数字/中文/._- + 小写图片扩展名（与 Java IMG_NAME 逐字节一致，不含路径分隔符以防穿越）。
 var imgNameRe = regexp.MustCompile(`^[0-9A-Za-z_.\-\p{Han}]+\.(png|jpe?g|gif|webp|svg|ico)$`)
 
+// 图标底板颜色：空=默认白底 / transparent=无底板原样展示 / #rgb 或 #rrggbb 自定义色
+var bgColorRe = regexp.MustCompile(`^(|transparent|#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}))$`)
+
 func imgDir() string { return filepath.Join(core.DataDir(), "images") }
 
 // RegisterRoutes 注册导航接口。
@@ -159,8 +162,25 @@ func RegisterRoutes() {
 	web.Route("GET", "/images/{file}", serveLocalImage)
 }
 
-// Init 启动维护：清理上传后取消表单遗留的孤儿图标文件。
-func Init() { cleanOrphans() }
+// Init 启动维护：旧库升级列 + 清理上传后取消表单遗留的孤儿图标文件。
+func Init() {
+	ensureColumn("bg_color", "TEXT") // 旧库升级：图标底板自定义背景色
+	cleanOrphans()
+}
+
+// ensureColumn 旧库升级：补充缺失列（新库建表脚本已包含）。
+func ensureColumn(name, typ string) {
+	rows, err := core.Query("PRAGMA table_info(nav_item)")
+	if err != nil {
+		return
+	}
+	for _, col := range rows {
+		if s, ok := col.Get("name").(string); ok && s == name {
+			return
+		}
+	}
+	_, _ = core.Update("ALTER TABLE nav_item ADD COLUMN " + name + " " + typ)
+}
 
 // ---------- 增删改 ----------
 
@@ -169,9 +189,10 @@ func create(c *web.Ctx) error {
 	if err := validate(b); err != nil {
 		return err
 	}
-	id, err := core.Insert("INSERT INTO nav_item(name, icon_url, description, lan_url, wan_url, weight, enabled) VALUES(?,?,?,?,?,?,?)",
+	id, err := core.Insert("INSERT INTO nav_item(name, icon_url, description, lan_url, wan_url, bg_color, weight, enabled) VALUES(?,?,?,?,?,?,?,?)",
 		core.BodyStr(b, "name"), core.BodyStr(b, "icon_url"), core.BodyStr(b, "description"),
 		core.BodyStr(b, "lan_url"), core.BodyStr(b, "wan_url"),
+		normalizeBgColor(core.BodyStr(b, "bg_color")),
 		core.BodyNum(b, "weight", 0), boolToInt(core.BodyBool(b, "enabled", true)))
 	if err != nil {
 		return err
@@ -195,9 +216,10 @@ func update(c *web.Ctx) error {
 	if err := validate(b); err != nil {
 		return err
 	}
-	if _, err := core.Update("UPDATE nav_item SET name=?, icon_url=?, description=?, lan_url=?, wan_url=?, weight=?, enabled=? WHERE id=?",
+	if _, err := core.Update("UPDATE nav_item SET name=?, icon_url=?, description=?, lan_url=?, wan_url=?, bg_color=?, weight=?, enabled=? WHERE id=?",
 		core.BodyStr(b, "name"), core.BodyStr(b, "icon_url"), core.BodyStr(b, "description"),
 		core.BodyStr(b, "lan_url"), core.BodyStr(b, "wan_url"),
+		normalizeBgColor(core.BodyStr(b, "bg_color")),
 		core.BodyNum(b, "weight", 0), boolToInt(core.BodyBool(b, "enabled", true)), id); err != nil {
 		return err
 	}
@@ -312,7 +334,19 @@ func validate(b map[string]interface{}) error {
 	if icon != "" && !isURL(icon) && !strings.HasPrefix(icon, URLPrefix) {
 		return core.NewBadRequest("图标需为上传后的本地路径或以 http(s):// 开头的外部地址")
 	}
+	if bg := core.BodyStr(b, "bg_color"); !bgColorRe.MatchString(strings.TrimSpace(bg)) {
+		return core.NewBadRequest("图标背景色需为 transparent、#rgb/#rrggbb 十六进制色或留空")
+	}
 	return nil
+}
+
+// normalizeBgColor 归一化底板颜色：小写十六进制、去除空白；空串与 transparent 原样保留。
+func normalizeBgColor(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "#") {
+		return strings.ToLower(s)
+	}
+	return s
 }
 
 func mustGet(id int64) (*core.Row, error) {

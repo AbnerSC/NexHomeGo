@@ -101,6 +101,11 @@
     /* 导航磁贴每卡主色（r,g,b）：由 home.js 按图标主色分析结果内联覆盖。
        现仅用于图标底托着色与悬停描边，不再参与渐变/发光；取不到主色时兜底为品牌蓝 */
     --tile-accent: 0, 113, 227;
+
+    /* 导航磁贴默认底板与阴影：深色为深玻璃底 + 顶部内高光（与液态玻璃卡片统一），
+       未设置 bg_color 时生效，跟随主题切换；用户自定义色经 --tile-bg 内联覆盖优先 */
+    --tile-default-bg: rgba(32, 42, 55, .82);
+    --tile-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 2px 10px rgba(0, 0, 0, .42);
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -134,7 +139,7 @@ body::before {
    Apple 规则：玻璃只上浮层与容器；面板内部的嵌套小卡（docker-stat / pick-row 等）
    只继承半透明底不再叠 blur，省合成层；表格/输入框等内容层保持高可读，不二次模糊 */
 .sidebar, .topbar, .panel, .login-card, .modal, .confirm-box, .toast,
-.select-menu, .nav-tile, .diag-tip, .tf-tip {
+.select-menu, .diag-tip, .tf-tip {
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
 }
@@ -969,73 +974,91 @@ code {
 .toast.err { color: var(--err-fg); border-color: var(--err-bd); border-left-color: var(--red); }
 .toast.ok { color: var(--ok-fg); border-color: var(--ok-bd); border-left-color: var(--green); }
 
-/* ---------- 导航首页：背景图 + 图标墙 ---------- */
-/* 负外边距让背景铺满整个内容区；::before 承载背景图并模糊（仅为文字可读性，非装饰），
-   磁贴本身为玻璃卡片，背景图透过玻璃折射，文字无需任何阴影 */
+/* ---------- 导航首页：背景图 + SunPanel 风格图标墙 ---------- */
+/* 负外边距让背景铺满整个内容区；::before 承载背景图（清晰铺满不模糊，叠加轻暗化保证白字可读），
+   磁贴不再有卡片容器：圆角方块图标 + 名称直接浮在背景上（SunPanel 风格） */
 .nav-page {
     position: relative;
     isolation: isolate;
     margin: calc(var(--page-py) * -1) calc(var(--page-px) * -1);
     padding: var(--page-py) var(--page-px);
     min-height: calc(100% + var(--page-py) * 2);
-    overflow: hidden;   /* 裁掉 ::before 模糊层外延，避免滚动容器出现横向滚动条 */
+    overflow: hidden;
 }
 
 .nav-page::before {
     content: "";
     position: absolute;
-    inset: -28px;   /* 向外延伸遮住模糊边缘羽化 */
+    inset: 0;
     z-index: -1;
     background-image: var(--nav-bg, none);
     background-size: cover;
     background-position: center;
-    filter: blur(5px);
+}
+
+/* 有背景图时叠一层很轻的暗化：白色名称在任何亮色壁纸上都保持可读 */
+.nav-page.has-bg::before {
+    background-image:
+        linear-gradient(rgba(8, 12, 18, .16), rgba(8, 12, 18, .16)),
+        var(--nav-bg);
+}
+
+/* 深色主题壁纸模式：磁贴变深玻璃整体沉浸，遮罩同步加深保证白字与深磁贴的可读性 */
+html[data-theme="dark"] .nav-page.has-bg::before {
+    background-image:
+        linear-gradient(rgba(8, 12, 18, .38), rgba(8, 12, 18, .38)),
+        var(--nav-bg);
 }
 
 .nav-grid {
     display: grid;
-    /* 卡片加宽，保证悬停时「编辑/删除」按钮完整落在卡片范围内 */
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 20px 14px;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 22px 10px;
     padding: 6px 2px;
 }
 
-/* 磁贴：玻璃卡片（浮在背景图/极光上，折射最明显）；保留每卡主色（仅用于描边与图标底托） */
+/* 磁贴：无卡片容器，图标 + 名称直接浮在背景/极光上；悬停图标轻微放大 */
 .nav-tile {
     position: relative;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
-    padding: 18px 10px 14px;
-    border-radius: var(--radius);
+    gap: 8px;
+    padding: 4px 2px;
     cursor: pointer;
-    overflow: hidden;
-    background: var(--panel);
-    border: 1px solid var(--glass-edge);
-    box-shadow:
-        inset 0 1px 0 var(--glass-hi),
-        0 6px 20px var(--glass-drop);
+    -webkit-user-select: none;
+    user-select: none;
 }
 
-.nav-tile:hover {
-    background: var(--hover);
-    border-color: rgba(var(--tile-accent), .65);
-}
+.nav-tile:hover .tile-icon,
+.nav-tile:active .tile-icon { transform: scale(1.07); }
 
-/* 图标展示框：基础容器，具体展示方式由 analyzeIcon 判定的形状类切换，
-   适配圆角 / 方角 / 圆形 / 不规则等各种图标，--tile-accent 为图标主色 */
+/* 图标展示框：SunPanel 式圆角方块底板（默认底跟随主题：浅=白 / 深=深玻璃，
+   可按条目自定义颜色/透明），--tile-bg 由 home.js 按 bg_color 内联覆盖；
+   --tile-accent 为图标主色（emoji 底托用） */
 .tile-icon {
-    width: 80px; height: 80px;
+    width: 72px; height: 72px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 40px;
+    font-size: 36px;
     flex-shrink: 0;
     position: relative;
+    border-radius: 22%;
+    background: var(--tile-bg, var(--tile-default-bg));
+    box-shadow: var(--tile-shadow);
+    transition: transform .25s ease;
 }
 
+/* 无背景图时页面底色与底板相近，加 1px 描边区分 */
+.nav-page:not(.has-bg) .tile-icon { border: 1px solid var(--border); }
+
 .tile-icon img { width: 100%; height: 100%; display: block; }
+
+/* 底板模式（默认白/自定义色）：图标与底板同尺寸铺满（正方形图标完全覆盖底色，
+   非正方形 contain 等比缩放露底色）；img 圆角与底板一致，方角图标不破坏磁贴圆角；
+   透明底板模式按 analyzeIcon 判定的形状类（下方各形状类）原样展示 */
+.tile-icon.is-tiled img { object-fit: contain; border-radius: 22%; }
 
 /* 方角/实心不透明图标：裁成圆角方块；用 contain 不裁切内容，兼容超宽/超高比例 */
 .tile-icon.is-square img {
@@ -1060,7 +1083,7 @@ code {
     pointer-events: none;
 }
 
-/* 不规则/镂空图标：中性底板 + 1px 描边托底（浅色卡片本身是白，用 --hover 灰底区分；无投影） */
+/* 不规则/镂空图标：中性底板 + 1px 描边托底（无投影） */
 .tile-icon.is-irregular {
     background: var(--hover);
     border: 1px solid var(--border);
@@ -1098,27 +1121,71 @@ code {
     word-break: break-all;
 }
 
-/* 编辑/删除按钮悬停磁贴时才浮现，保持图标墙整洁 */
-.tile-actions {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    display: flex;
-    gap: 4px;
-    opacity: 0;
-    z-index: 2;
+/* 有背景图时名称用白字 + 阴影（SunPanel 风格），亮暗壁纸都可读 */
+.nav-page.has-bg .tile-name {
+    color: #fff;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, .55), 0 0 2px rgba(0, 0, 0, .35);
 }
 
-.nav-tile:hover .tile-actions { opacity: 1; }
-.tile-actions .btn {
-    padding: 2px 8px;
-    font-size: 11px;
+/* 磁贴右键菜单（触屏长按唤出）：玻璃浮层，SunPanel 式「打开/编辑/删除」 */
+.ctx-menu {
+    position: fixed;
+    min-width: 148px;
+    padding: 5px;
     background: var(--panel);
-    border-color: var(--border-strong);
-    color: var(--text);
+    border: 1px solid var(--glass-edge);
+    border-radius: 12px;
+    z-index: 420;   /* 高于下拉浮层(400) */
+    box-shadow:
+        inset 0 1px 0 var(--glass-hi),
+        var(--shadow-pop);
 }
-.tile-actions .btn:hover { color: var(--text); background: var(--hover); }
-.tile-actions .btn.danger:hover { color: var(--err-fg); background: var(--err-bg); border-color: var(--err-bd); }
+
+.ctx-item {
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.ctx-item:hover { background: var(--hover); }
+.ctx-item.danger { color: var(--err-fg); }
+.ctx-item.danger:hover { background: var(--err-bg); }
+
+/* 图标背景色选择：圆形色板 + 透明棋盘格 + 自定义取色 */
+.bg-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.bg-swatch {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    border: 1px solid var(--border-strong);
+    background: var(--sw, #ffffff);
+    cursor: pointer;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    color: var(--muted);
+    transition: transform .15s ease;
+}
+.bg-swatch:hover { transform: scale(1.12); }
+.bg-swatch.active { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+/* 默认项：拼色示意「未设置=当前主题默认底」（浅=白底 / 深=深玻璃底） */
+.bg-swatch.sw-default { background: linear-gradient(135deg, #26313f 50%, #1a232e 50%); }
+html[data-theme="light"] .bg-swatch.sw-default { background: linear-gradient(135deg, #ffffff 50%, #dfe6ee 50%); }
+/* 透明项：棋盘格示意无底板 */
+.bg-swatch.sw-trans { background: repeating-conic-gradient(var(--border-strong) 0 25%, #ffffff 0 50%) 0 0 / 12px 12px; }
+/* 自定义项：加号提示，点击弹出取色器 */
+.bg-swatch.sw-custom { background: var(--panel-glass); position: relative; overflow: hidden; }
+.bg-swatch.sw-custom::after { content: "＋"; position: relative; z-index: 1; }
+.bg-swatch.sw-custom input {
+    position: absolute;
+    inset: -6px;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 2;
+}
 
 /* ---------- 图片管理 ---------- */
 .img-grid {
@@ -1574,19 +1641,14 @@ th.docker-sort:hover { color: var(--muted); }
     .topbar-actions .btn { padding: 5px 10px; }
     .toolbar > .muted.small { flex-basis: 100%; }
     .dash-stats { gap: 10px; }
-    .nav-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px 10px; }
+    .nav-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 18px 10px; }
     .tile-icon { width: 64px; height: 64px; font-size: 32px; }
     .img-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 }
 
-/* 触屏设备（手机/平板）：hover 不可用，依赖悬停的操作入口必须常显；
+/* 触屏设备（手机/平板）：hover 不可用，导航磁贴的编辑/删除改由「长按唤出右键菜单」承担；
    输入框字号提到 16px，否则 iOS Safari 聚焦时会自动放大整页。 */
 @media (hover: none), (pointer: coarse) {
-    /* 导航磁贴的编辑/删除：从右上角浮层改为磁贴底部一行，不遮挡图标 */
-    .tile-actions { position: static; order: 3; opacity: 1; justify-content: center; margin-top: 2px; }
-    .tile-actions .btn { padding: 5px 10px; font-size: 12px; }
-    .nav-tile { padding-bottom: 12px; }
-
     /* 触控目标放大到接近 40px（Apple HIG 建议 44px，表格内操作列取折中） */
     .btn.icon { width: 40px; height: 40px; }
     .btn.small { padding: 6px 12px; }
@@ -1604,11 +1666,13 @@ th.docker-sort:hover { color: var(--muted); }
 
     /* 玻璃模糊在移动端会拖慢滚动：降低折射强度，保留层次感 */
     .sidebar, .topbar, .panel, .login-card, .modal, .confirm-box, .toast,
-    .select-menu, .nav-tile { -webkit-backdrop-filter: blur(12px) saturate(140%); backdrop-filter: blur(12px) saturate(140%); }
+    .select-menu, .ctx-menu { -webkit-backdrop-filter: blur(12px) saturate(140%); backdrop-filter: blur(12px) saturate(140%); }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .sidebar { transition: none; }
+    .tile-icon { transition: none; }
+    .bg-swatch { transition: none; }
 }
 
 /* ============ 反向代理中心模块 ============ */
@@ -1759,6 +1823,10 @@ html[data-theme="light"] {
 
     /* 磁贴主色兜底（图标分析不出主色时用品牌蓝） */
     --tile-accent: 0, 113, 227;
+
+    /* 磁贴默认底板与阴影：浅色为白底 + 轻投影（SunPanel 白磁贴），未设 bg_color 时生效 */
+    --tile-default-bg: rgba(255, 255, 255, .92);
+    --tile-shadow: 0 2px 10px rgba(8, 12, 18, .14);
 }
 
 /* 浅色下的遮罩适当变浅并带蓝调，避免白底界面上一片黑 */
@@ -1777,6 +1845,7 @@ html[data-theme="light"] .confirm-mask { background: rgba(28, 50, 80, .28); }
         --input-bg: #202b38;
         --border: #31404f;
         --border-strong: #4b5c6e;
+        --tile-default-bg: #26313f;
     }
     html[data-theme="light"] {
         --bg-2: #f7f9fc;
@@ -1786,6 +1855,7 @@ html[data-theme="light"] .confirm-mask { background: rgba(28, 50, 80, .28); }
         --input-bg: #ffffff;
         --border: #d3dde9;
         --border-strong: #b6c5d6;
+        --tile-default-bg: #ffffff;
     }
 }
 
@@ -1798,6 +1868,7 @@ html[data-theme="light"] .confirm-mask { background: rgba(28, 50, 80, .28); }
         --input-bg: #202b38;
         --border: #31404f;
         --border-strong: #4b5c6e;
+        --tile-default-bg: #26313f;
     }
     html[data-theme="light"] {
         --bg-2: #f7f9fc;
@@ -1807,5 +1878,6 @@ html[data-theme="light"] .confirm-mask { background: rgba(28, 50, 80, .28); }
         --input-bg: #ffffff;
         --border: #d3dde9;
         --border-strong: #b6c5d6;
+        --tile-default-bg: #ffffff;
     }
 }
