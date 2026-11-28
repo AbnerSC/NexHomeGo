@@ -149,8 +149,8 @@ function diagLive(s, rt) {
         <h3 style="font-size:14px;margin-bottom:12px">当前实时内存</h3>
         <div class="table-scroll"><table style="min-width:560px">
           ${memRow}
-          <tr><th>Go 运行时</th><td></td><td class="diag-val">堆 ${fmtDiagMB(s.heap)} / 已申请 ${fmtDiagMB(s.heapSys)} · 栈 ${fmtDiagMB(s.stack)} · Sys ${fmtDiagMB(s.sys)} · ${(s.heapObj || 0).toLocaleString()} 个对象</td></tr>
-          <tr><th>协程 / GC</th><td></td><td class="diag-val">${s.thr || 0} 协程 · GC ${s.gc || 0} 次 / ${s.gcMs || 0} ms</td></tr>
+          <tr><th>Go 运行时</th><td class="diag-val">堆 ${fmtDiagMB(s.heap)} / 已申请 ${fmtDiagMB(s.heapSys)} · 栈 ${fmtDiagMB(s.stack)} · Sys ${fmtDiagMB(s.sys)} · ${(s.heapObj || 0).toLocaleString()} 个对象</td></tr>
+          <tr><th>协程 / GC</th><td class="diag-val">${s.thr || 0} 协程 · GC ${s.gc || 0} 次 / ${s.gcMs || 0} ms</td></tr>
         </table></div>
         <div class="small muted" style="margin-top:8px">
           ${esc(rt.version || '')} · PID ${rt.pid || '-'} · 主机 ${esc(rt.hostname || '-')} · ${rt.numCpu || 0} CPU ·
