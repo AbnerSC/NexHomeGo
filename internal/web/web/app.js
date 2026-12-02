@@ -479,6 +479,10 @@ async function enterApp() {
 }
 
 $('#loginForm').addEventListener('submit', e => {
+    // preventDefault 不可省略：<form> 无 action/method，若不拦截原生提交，浏览器会
+    // 立即整页导航刷新并中断登录请求——服务端已签发 token 而前端拿不到响应，
+    // 表现为反复输入正确密码仍停在登录页（/api/auth/check 恒为 loggedIn:false）。
+    e.preventDefault();
     withBusy($('#loginBtn'), async () => {
         try {
             // platform 固定为 pc：面板本身（本机/浏览器）属 PC 平台，
