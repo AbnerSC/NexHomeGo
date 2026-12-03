@@ -1113,12 +1113,12 @@ html[data-theme="dark"] .nav-page.has-bg::before {
 /* 无背景图时页面底色与底板相近，加 1px 描边区分 */
 .nav-page:not(.has-bg) .tile-icon { border: 1px solid var(--border); }
 
-.tile-icon img { width: 100%; height: 100%; display: block; }
+.tile-icon img { width: calc(100% + 2px); height: calc(100% + 2px); display: block; }
 
 /* 底板模式（默认白/自定义色）：图标与底板同尺寸铺满（正方形图标完全覆盖底色，
    非正方形 contain 等比缩放露底色）；img 圆角与底板一致，方角图标不破坏磁贴圆角；
    透明底板模式按 analyzeIcon 判定的形状类（下方各形状类）原样展示 */
-.tile-icon.is-tiled img { object-fit: contain; border-radius: 22%; }
+.tile-icon.is-tiled img { object-fit: contain; border-radius: 18px; }
 
 /* 方角/实心不透明图标：裁成圆角方块；用 contain 不裁切内容，兼容超宽/超高比例 */
 .tile-icon.is-square img {
@@ -1127,7 +1127,7 @@ html[data-theme="dark"] .nav-page.has-bg::before {
 }
 
 /* 圆角图标（自带透明圆角）：原形展示 */
-.tile-icon.is-rounded img { object-fit: contain; }
+.tile-icon.is-rounded img { object-fit: contain; border-radius: 18px; }
 
 /* 圆形图标：原形 + 主色细描边圆环（纯色，不带发光） */
 .tile-icon.is-circle img {
@@ -1164,6 +1164,19 @@ html[data-theme="dark"] .nav-page.has-bg::before {
     background: rgba(var(--tile-accent), .18);
     border: 1px solid rgba(var(--tile-accent), .45);
     border-radius: 24%;
+}
+
+/* 透明底板（bg_color=transparent）：彻底清掉底板/投影/描边与 img 内边距、圆角裁切，
+   图标按原始形状展示；必须带 .nav-page 前缀以压过默认底板与无背景图时的描边规则 */
+.nav-page .tile-icon.is-transparent {
+    background: transparent;
+    box-shadow: none;
+    border: none;
+}
+.nav-page .tile-icon.is-transparent img {
+    width: 100%; height: 100%;
+    padding: 0;
+    border-radius: 0;
 }
 
 .tile-name {
