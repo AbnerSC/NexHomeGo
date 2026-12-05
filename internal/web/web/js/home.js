@@ -134,7 +134,10 @@ async function renderNavView() {
         : (basis || '自动模式：按访问来源 / 内网探测结果自动选择内网或外网地址');
     // 背景图：系统内相对路径补 API 前缀（安全入口模式），外部直链原样使用；经 CSS 变量交给 ::before 渲染
     const bg = (navCfg && navCfg.bgUrl) || '';
-    const bgAttr = bg ? ` style="--nav-bg:url('${esc(iconSrc(bg))}')"` : '';
+    // 遮罩浓度：用户配置 0~1 时内联注入；未配置/非法走 CSS 内的主题默认（浅 .16 / 深 .38）
+    const maskv = parseFloat(navCfg && navCfg.bgMask);
+    const maskVar = bg && maskv >= 0 && maskv <= 1 ? `;--nav-mask:${maskv}` : '';
+    const bgAttr = bg ? ` style="--nav-bg:url('${esc(iconSrc(bg))}')${maskVar}"` : '';
     let html = `
       <div class="nav-page${bg ? ' has-bg' : ''}"${bgAttr}>
       <div class="toolbar">
@@ -434,10 +437,19 @@ window.navProbeForm = async () => {
     }));
 };
 
-/** 导航背景设置：系统内路径（/images/xx、/nav-icons/xx）或外部 http(s) 图片直链 */
+/** 导航背景设置：系统内路径（/images/xx、/nav-icons/xx）或外部 http(s) 图片直链；遮罩浓度可调 */
 window.navBgForm = async () => {
     let cfg = {};
     try { cfg = await api('GET', '/api/nav/settings'); } catch (e) { /* ignore */ }
+    // 遮罩浓度：空=跟随主题（浅 16% / 深 38%），滑杆停在主题默认值上仅作示意；拖动后转为自定义值
+    const defMask = currentTheme() === 'dark' ? 38 : 16;
+    const savedMask = parseFloat(cfg.bgMask);
+    const hasMask = savedMask >= 0 && savedMask <= 1;
+    let maskValue = hasMask ? savedMask.toFixed(2) : '';
+    const paintMask = () => {
+        $('#navMaskRange').value = maskValue === '' ? defMask : Math.round(parseFloat(maskValue) * 100);
+        $('#navMaskVal').textContent = maskValue === '' ? '跟随主题' : Math.round(parseFloat(maskValue) * 100) + '%';
+    };
     modal('导航背景设置', `
       <form id="navBgFormEl" class="form-grid">
         <div class="field full"><label>背景图地址（留空关闭）</label>
@@ -446,15 +458,29 @@ window.navBgForm = async () => {
             <button type="button" class="btn small" onclick="navImageManage(navBgPick)">从图库选择</button>
           </div>
           <div class="small muted">系统内地址两种来源：①「图片管理」中上传的图片（/nav-icons/xxx.png）；② 自行放入程序 data/images 目录的文件，以 /images/bg.png 引用。
-            外部地址为任意 http(s) 图片直链。背景经模糊处理后铺满导航首页，仅影响首页观感；留空则恢复当前主题的默认底。</div>
+            外部地址为任意 http(s) 图片直链。背景铺满导航首页，仅影响首页观感；留空则恢复当前主题的默认底。</div>
+        </div>
+        <div class="field full"><label>背景遮罩浓度 <span class="muted small">（叠在壁纸上的暗化层：越小壁纸越清晰，越大白色名称越易读）</span></label>
+          <div style="display:flex;gap:10px;align-items:center">
+            <input type="range" id="navMaskRange" min="0" max="100" value="${hasMask ? Math.round(savedMask * 100) : defMask}" style="flex:1">
+            <span class="small" id="navMaskVal" style="min-width:70px;text-align:right"></span>
+            <button type="button" class="btn small" id="navMaskAuto">默认</button>
+          </div>
+          <div class="small muted">点「默认」恢复自动：浅色 16%、深色 38% 随主题切换。仅设置了背景图时生效。</div>
         </div>
         <div class="form-foot full">
           <button type="button" class="btn" onclick="closeModal()">取消</button>
           <button class="btn primary">保存</button>
         </div>
       </form>`);
+    $('#navMaskRange').addEventListener('input', () => {
+        maskValue = (Number($('#navMaskRange').value) / 100).toFixed(2);
+        paintMask();
+    });
+    $('#navMaskAuto').addEventListener('click', () => { maskValue = ''; paintMask(); });
+    paintMask();
     $('#navBgFormEl').addEventListener('submit', submitBusy(async e => {
-        const body = { bgUrl: new FormData(e.target).get('bgUrl').trim() };
+        const body = { bgUrl: new FormData(e.target).get('bgUrl').trim(), bgMask: maskValue };
         try {
             await api('PUT', '/api/nav/settings', body);
             closeModal(); toast('已保存'); renderHome();
@@ -591,7 +617,12 @@ window.navForm = async (id) => {
             ${SWATCHES.map(v => `<button type="button" class="bg-swatch${v === 'transparent' ? ' sw-trans' : v ? '' : ' sw-default'}" data-v="${v}" style="${v && v !== 'transparent' ? '--sw:' + esc(v) : ''}" title="${swatchTitle(v)}"></button>`).join('')}
             <label class="bg-swatch sw-custom" title="自定义颜色"><input type="color" id="navBgColorPick" value="#4a90d9"></label>
           </div>
-          <div class="small muted">图标底板颜色：默认白色圆角方块；「透明」按图标原始形状展示；也可选自定义颜色。</div>
+          <div style="display:none;gap:10px;align-items:center;margin-top:8px" id="navBgAlphaRow">
+            <label class="small muted">不透明度</label>
+            <input type="range" id="navBgAlpha" min="0" max="100" value="100" style="flex:1;min-width:150px">
+            <span class="small" id="navBgAlphaVal" style="min-width:42px;text-align:right">100%</span>
+          </div>
+          <div class="small muted">图标底板颜色：默认白色圆角方块；「透明」按图标原始形状展示；自定义颜色可拖动滑杆调节不透明度。</div>
         </div>
         <div class="field full"><label>描述文字</label><input name="description" value="${esc(it.description || '')}"></div>
         <div class="field full"><label>内网访问地址 <span class="muted small">（与外网地址至少填一项）</span></label><input name="lan_url" placeholder="http://192.168.1.10:8080" value="${esc(it.lan_url || '')}"></div>
@@ -614,18 +645,38 @@ window.navForm = async (id) => {
     };
     syncIconPreview();
     iconInput.addEventListener('input', syncIconPreview);
-    // 图标背景色：色板点选 / 取色器联动，同步高亮与预览底色
+    // 图标背景色：色板点选 / 取色器联动，同步高亮、不透明度滑杆与预览底色
     const bgVal = $('#navBgColorVal');
     const bgPick = $('#navBgPick');
     const colorPick = $('#navBgColorPick');
+    const alphaRow = $('#navBgAlphaRow');
+    const alphaRange = $('#navBgAlpha');
+    const alphaVal = $('#navBgAlphaVal');
+    // 拆分 hex 颜色：3/6 位视为不透明，8 位尾两位为不透明度；非法返回 null
+    const splitHex = v => {
+        if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(v)) return null;
+        let h = v.slice(1);
+        if (h.length === 3) h = h.split('').map(x => x + x).join('');
+        return { rgb: '#' + h.slice(0, 6), alpha: h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1 };
+    };
+    // 合成存储值：完全不透明存 6 位，带透明度存 8 位（alpha 两位 hex）
+    const joinHex = (rgb, alpha) => {
+        const a = Math.round(Math.min(1, Math.max(0, alpha)) * 255);
+        return a >= 255 ? rgb : rgb + a.toString(16).padStart(2, '0');
+    };
     const syncBgPick = () => {
         const v = bgVal.value.trim();
         bgPick.querySelectorAll('.bg-swatch').forEach(b => b.classList.toggle('active', (b.dataset.v || '') === v));
-        if (/^#[0-9a-fA-F]+$/.test(v)) {
-            colorPick.value = v.length === 4 ? '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3] : v;
+        const parts = splitHex(v);
+        if (parts) colorPick.value = parts.rgb;
+        // 不透明度滑杆仅自定义色（# 开头）时出现：默认/透明/预设色板项不参与
+        alphaRow.style.display = parts ? 'flex' : 'none';
+        if (parts) {
+            alphaRange.value = Math.round(parts.alpha * 100);
+            alphaVal.textContent = alphaRange.value + '%';
         }
-        // 预览底色与磁贴一致：自定义色原样；透明露出透明底；默认项跟随当前主题底板色
-        iconPreview.style.background = /^#/.test(v) ? v : (v === 'transparent' ? 'transparent' : 'var(--tile-default-bg)');
+        // 预览底色与磁贴一致：自定义色原样（含 8 位 hex 透明度）；透明露出透明底；默认项跟随当前主题底板色
+        iconPreview.style.background = parts ? v : (v === 'transparent' ? 'transparent' : 'var(--tile-default-bg)');
     };
     bgPick.addEventListener('click', e => {
         const b = e.target.closest('.bg-swatch');
@@ -633,7 +684,17 @@ window.navForm = async (id) => {
         bgVal.value = b.dataset.v;
         syncBgPick();
     });
-    colorPick.addEventListener('input', () => { bgVal.value = colorPick.value; syncBgPick(); });
+    colorPick.addEventListener('input', () => {
+        // 选新颜色保留当前不透明度
+        const cur = splitHex(bgVal.value.trim());
+        bgVal.value = joinHex(colorPick.value, cur ? cur.alpha : 1);
+        syncBgPick();
+    });
+    alphaRange.addEventListener('input', () => {
+        const cur = splitHex(bgVal.value.trim()) || { rgb: colorPick.value, alpha: 1 };
+        bgVal.value = joinHex(cur.rgb, alphaRange.value / 100);
+        syncBgPick();
+    });
     syncBgPick();
     $('#navIconUploadBtn').addEventListener('click', () => $('#navIconFile').click());
     $('#navIconClearBtn').addEventListener('click', () => { iconInput.value = ''; syncIconPreview(); });

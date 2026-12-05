@@ -19,13 +19,15 @@ import (
 const (
 	keyLanProbeURL = "nav.lan_probe_url"
 	keyBGURL       = "nav.bg_url"
+	keyBGMask      = "nav.bg_mask"
 )
 
 // 本地图片文件名白名单：字母/数字/中文/._- + 小写图片扩展名（与 Java IMG_NAME 逐字节一致，不含路径分隔符以防穿越）。
 var imgNameRe = regexp.MustCompile(`^[0-9A-Za-z_.\-\p{Han}]+\.(png|jpe?g|gif|webp|svg|ico)$`)
 
-// 图标底板颜色：空=默认白底 / transparent=无底板原样展示 / #rgb 或 #rrggbb 自定义色
-var bgColorRe = regexp.MustCompile(`^(|transparent|#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}))$`)
+// 图标底板颜色：空=默认白底 / transparent=无底板原样展示 / #rgb、#rrggbb 自定义色，
+// #rrggbbaa 尾两位为不透明度（0=全透 ff=不透）
+var bgColorRe = regexp.MustCompile(`^(|transparent|#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8}))$`)
 
 func imgDir() string { return filepath.Join(core.DataDir(), "images") }
 
@@ -65,11 +67,12 @@ func RegisterRoutes() {
 		return nil
 	})
 
-	// 内网探测链接 + 背景图配置
+	// 内网探测链接 + 背景图/遮罩浓度配置
 	web.Route("GET", "/api/nav/settings", func(c *web.Ctx) error {
 		probe, _ := core.GetConfig(keyLanProbeURL)
 		bg, _ := core.GetConfig(keyBGURL)
-		c.Ok(core.NewRow().Set("lanProbeUrl", probe).Set("bgUrl", bg))
+		mask, _ := core.GetConfig(keyBGMask)
+		c.Ok(core.NewRow().Set("lanProbeUrl", probe).Set("bgUrl", bg).Set("bgMask", mask))
 		return nil
 	})
 	web.Route("PUT", "/api/nav/settings", func(c *web.Ctx) error {
@@ -100,6 +103,20 @@ func RegisterRoutes() {
 				core.LogInfo(core.LogNav, "已清空导航背景图")
 			} else {
 				core.LogInfo(core.LogNav, "导航背景图已设置: "+bg)
+			}
+		}
+		if _, has := b["bgMask"]; has {
+			mask, err := normalizeBgMask(core.BodyStr(b, "bgMask"))
+			if err != nil {
+				return err
+			}
+			if err := core.SetConfig(keyBGMask, mask); err != nil {
+				return err
+			}
+			if mask == "" {
+				core.LogInfo(core.LogNav, "背景遮罩浓度已恢复主题默认")
+			} else {
+				core.LogInfo(core.LogNav, "背景遮罩浓度已设置: "+mask)
 			}
 		}
 		c.Ok("已保存")
@@ -335,9 +352,22 @@ func validate(b map[string]interface{}) error {
 		return core.NewBadRequest("图标需为上传后的本地路径或以 http(s):// 开头的外部地址")
 	}
 	if bg := core.BodyStr(b, "bg_color"); !bgColorRe.MatchString(strings.TrimSpace(bg)) {
-		return core.NewBadRequest("图标背景色需为 transparent、#rgb/#rrggbb 十六进制色或留空")
+		return core.NewBadRequest("图标背景色需为 transparent、#rgb/#rrggbb/#rrggbbaa 十六进制色或留空")
 	}
 	return nil
+}
+
+// normalizeBgMask 归一化背景遮罩浓度：0~1 数值保留两位小数；空串=跟随主题默认（浅 .16 / 深 .38）。
+func normalizeBgMask(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || v < 0 || v > 1 {
+		return "", core.NewBadRequest("背景遮罩浓度需为 0~1 之间的数值")
+	}
+	return strconv.FormatFloat(v, 'f', 2, 64), nil
 }
 
 // normalizeBgColor 归一化底板颜色：小写十六进制、去除空白；空串与 transparent 原样保留。

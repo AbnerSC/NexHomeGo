@@ -645,7 +645,7 @@ tr:hover td { background: var(--hover); }
 select option { background: var(--panel-solid); color: var(--text); }
 
 /* 原生复选框/单选按钮：显式指定强调蓝，使两主题下勾选项都取面板自己的蓝而不是系统默认蓝 */
-input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); cursor: pointer; }
+input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: var(--primary); cursor: pointer; }
 
 /* 行内代码：中性实底胶囊，不加彩色 */
 code {
@@ -1056,17 +1056,18 @@ code {
     background-position: center;
 }
 
-/* 有背景图时叠一层很轻的暗化：白色名称在任何亮色壁纸上都保持可读 */
+/* 有背景图时叠一层暗化遮罩：白色名称在任何亮色壁纸上都保持可读；浓度可由用户配置
+   （home.js 按背景设置经 --nav-mask 内联注入 0~1），未配置时跟随主题默认：浅 .16 / 深 .38 */
 .nav-page.has-bg::before {
     background-image:
-        linear-gradient(rgba(8, 12, 18, .16), rgba(8, 12, 18, .16)),
+        linear-gradient(rgba(8, 12, 18, var(--nav-mask, .16)), rgba(8, 12, 18, var(--nav-mask, .16))),
         var(--nav-bg);
 }
 
 /* 深色主题壁纸模式：磁贴变深玻璃整体沉浸，遮罩同步加深保证白字与深磁贴的可读性 */
 html[data-theme="dark"] .nav-page.has-bg::before {
     background-image:
-        linear-gradient(rgba(8, 12, 18, .38), rgba(8, 12, 18, .38)),
+        linear-gradient(rgba(8, 12, 18, var(--nav-mask, .38)), rgba(8, 12, 18, var(--nav-mask, .38))),
         var(--nav-bg);
 }
 
@@ -1187,12 +1188,13 @@ html[data-theme="dark"] .nav-page.has-bg::before {
     text-shadow: 0 1px 4px rgba(0, 0, 0, .55), 0 0 2px rgba(0, 0, 0, .35);
 }
 
-/* 磁贴右键菜单（触屏长按唤出）：玻璃浮层，SunPanel 式「打开/编辑/删除」 */
+/* 磁贴右键菜单（触屏长按唤出）：不透明浮层（--panel-solid 实底，壁纸上不被透底
+   干扰菜单可读性），SunPanel 式「打开/编辑/删除」 */
 .ctx-menu {
     position: fixed;
     min-width: 148px;
     padding: 5px;
-    background: var(--panel);
+    background: var(--panel-solid);
     border: 1px solid var(--glass-edge);
     border-radius: 12px;
     z-index: 420;   /* 高于下拉浮层(400) */
