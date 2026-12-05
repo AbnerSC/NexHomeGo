@@ -192,10 +192,11 @@ async function iconMetaOf(t) {
     bg_color 空=默认白底方块 / transparent=按图标原始形状展示 / #hex=自定义底板色 */
 function tileHtml(t, meta) {
     const bgc = (t.it.bg_color || '').trim();
+    const transparent = bgc === 'transparent';   // 透明底板：is-transparent 在 CSS 中清掉底板/投影/描边
     let shapeCls;
-    if (!t.it.icon_url) shapeCls = 'is-emoji';                                 // 无图标：emoji + 主色淡底
-    else if (bgc === 'transparent') shapeCls = meta ? meta.shape : 'is-auto';  // 透明底板：原样展示
-    else shapeCls = 'is-tiled';                                                // 统一圆角底板（默认白 / 自定义色）
+    if (!t.it.icon_url) shapeCls = transparent ? 'is-emoji is-transparent' : 'is-emoji';            // 无图标：emoji + 主色淡底
+    else if (transparent) shapeCls = (meta ? meta.shape : 'is-auto') + ' is-transparent';          // 透明底板：按图标原始形状展示
+    else shapeCls = 'is-tiled';                                                                    // 统一圆角底板（默认白 / 自定义色）
     const accent = meta ? meta.accent : '0,113,227';
     const bgVar = /^#/.test(bgc) ? `;--tile-bg:${esc(bgc)}` : '';
     const icon = t.it.icon_url
