@@ -38,6 +38,10 @@ import (
 //   - DOWN→UP：仅当本故障周期确实发过告警（fail_count 曾达阈值）时，
 //     且连续成功数达到恢复确认次数，触发一次 monitor.up 恢复通知。
 //
+// STUN 穿透关联：TCP/UDP 任务可关联 STUN 穿透任务（stun_task_id）。关联后 target 保存内网地址
+// 供界面展示，探测时实时读取 stun_task.mapped_addr（最新外网映射地址）——穿透映射变化后
+// 无需修改监控任务；穿透任务被删除或无映射地址时判故障并给出明确原因。
+//
 // 结果写回 monitor_task。
 
 // NotifyBroadcast 通知广播钩子（event/title/message）：NOTIFY 模块建成后注入实现；
@@ -89,6 +93,7 @@ func RegisterRoutes() {
 		if err != nil {
 			return err
 		}
+		attachStunInfo(rows)
 		c.Ok(core.Rows(rows))
 		return nil
 	})
@@ -112,6 +117,8 @@ func RegisterRoutes() {
 
 // Init 启动时加载启用任务并建立调度。
 func Init() {
+	ensureColumns()
+	migrateStunRefsOnce()
 	rows, err := core.Query("SELECT * FROM monitor_task")
 	if err != nil {
 		core.LogError(core.LogMonitor, "加载监控任务失败: "+err.Error())
@@ -133,10 +140,11 @@ func create(c *web.Ctx) error {
 	if err := validate(b); err != nil {
 		return err
 	}
-	id, err := core.Insert(`INSERT INTO monitor_task(name, type, target, method, keyword, expect_status,
+	typ := strings.ToUpper(core.BodyStr(b, "type"))
+	id, err := core.Insert(`INSERT INTO monitor_task(name, type, target, stun_task_id, method, keyword, expect_status,
 		interval_sec, timeout_sec, fail_threshold, enabled, notify_on_recovery)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		core.BodyStr(b, "name"), strings.ToUpper(core.BodyStr(b, "type")), strings.TrimSpace(core.BodyStr(b, "target")),
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		core.BodyStr(b, "name"), typ, strings.TrimSpace(core.BodyStr(b, "target")), stunTaskArg(b, typ),
 		normalizeMethod(core.BodyStr(b, "method")), core.BodyStr(b, "keyword"),
 		core.BodyNum(b, "expect_status", 200), core.BodyNum(b, "interval_sec", 60),
 		core.BodyNum(b, "timeout_sec", 10), core.BodyNum(b, "fail_threshold", 1),
@@ -164,9 +172,10 @@ func update(c *web.Ctx) error {
 	if err := validate(b); err != nil {
 		return err
 	}
-	if _, err := core.Update(`UPDATE monitor_task SET name=?, type=?, target=?, method=?, keyword=?, expect_status=?,
+	typ := strings.ToUpper(core.BodyStr(b, "type"))
+	if _, err := core.Update(`UPDATE monitor_task SET name=?, type=?, target=?, stun_task_id=?, method=?, keyword=?, expect_status=?,
 		interval_sec=?, timeout_sec=?, fail_threshold=?, enabled=?, notify_on_recovery=? WHERE id=?`,
-		core.BodyStr(b, "name"), strings.ToUpper(core.BodyStr(b, "type")), strings.TrimSpace(core.BodyStr(b, "target")),
+		core.BodyStr(b, "name"), typ, strings.TrimSpace(core.BodyStr(b, "target")), stunTaskArg(b, typ),
 		normalizeMethod(core.BodyStr(b, "method")), core.BodyStr(b, "keyword"),
 		core.BodyNum(b, "expect_status", 200), core.BodyNum(b, "interval_sec", 60),
 		core.BodyNum(b, "timeout_sec", 10), core.BodyNum(b, "fail_threshold", 1),
@@ -229,11 +238,141 @@ func validate(b map[string]interface{}) error {
 		if port < 1 || port > 65535 {
 			return core.NewBadRequest("TCP/UDP 探测端口需在 1-65535")
 		}
+		if err := validateStunRef(b, typ); err != nil {
+			return err
+		}
 	}
 	if core.BodyNum(b, "timeout_sec", 10) <= 0 {
 		return core.NewBadRequest("超时时间需大于 0")
 	}
 	return nil
+}
+
+// validateStunRef 校验关联的 STUN 穿透任务：必须存在且协议与探测类型一致。
+func validateStunRef(b map[string]interface{}, typ string) error {
+	sid := core.BodyNum(b, "stun_task_id", 0)
+	if sid <= 0 {
+		return nil
+	}
+	row, err := core.QueryOne("SELECT name, protocol FROM stun_task WHERE id=?", sid)
+	if err != nil {
+		return err
+	}
+	if row == nil {
+		return core.NewBadRequest("所选的 STUN 穿透任务不存在，请重新选择")
+	}
+	if !strings.EqualFold(rowStr(row, "protocol"), typ) {
+		return core.NewBadRequest("所选 STUN 穿透任务「%s」协议为 %s，与探测类型 %s 不一致",
+			rowStr(row, "name"), rowStr(row, "protocol"), typ)
+	}
+	return nil
+}
+
+// stunTaskArg 关联的 STUN 穿透任务 id：仅 TCP/UDP 保存，其余（HTTP/HTTPS 按 URL 探测）置 NULL。
+func stunTaskArg(b map[string]interface{}, typ string) interface{} {
+	if typ != "TCP" && typ != "UDP" {
+		return nil
+	}
+	if sid := core.BodyNum(b, "stun_task_id", 0); sid > 0 {
+		return sid
+	}
+	return nil
+}
+
+// stunRefMigratedKey app_config 中的一次性标记：存量任务 STUN 关联迁移是否已完成。
+const stunRefMigratedKey = "monitor.stun_ref_migrated"
+
+// ensureColumns 旧库升级：monitor_task 补充缺失列（新库建表脚本已含）。
+// 仅负责补列；存量迁移由 migrateStunRefsOnce 按独立标记触发，二者解耦。
+func ensureColumns() {
+	rows, err := core.Query("PRAGMA table_info(monitor_task)")
+	if err != nil {
+		core.LogError(core.LogMonitor, "读取 monitor_task 表结构失败: "+err.Error())
+		return
+	}
+	for _, col := range rows {
+		if s, ok := col.Get("name").(string); ok && s == "stun_task_id" {
+			return
+		}
+	}
+	if _, err := core.Update("ALTER TABLE monitor_task ADD COLUMN stun_task_id INTEGER"); err != nil {
+		core.LogError(core.LogMonitor, "monitor_task 补充 stun_task_id 列失败: "+err.Error())
+	}
+}
+
+// migrateStunRefsOnce 存量迁移入口：以 app_config 一次性标记判定，与加列动作解耦——
+// 加列后若迁移失败或进程中断，标记不会写入，下次启动自动重试，不会永久跳过。
+func migrateStunRefsOnce() {
+	if v, err := core.GetConfig(stunRefMigratedKey); err == nil && v == "1" {
+		return
+	}
+	if err := migrateStunRefs(); err != nil {
+		core.LogError(core.LogMonitor, "存量监控任务 STUN 关联迁移失败（下次启动重试）: "+err.Error())
+		return
+	}
+	if err := core.SetConfig(stunRefMigratedKey, "1"); err != nil {
+		core.LogError(core.LogMonitor, "写入 STUN 关联迁移标记失败（下次启动将重复迁移）: "+err.Error())
+	}
+}
+
+// migrateStunRefs 存量任务迁移：旧版下拉选的是「当时的外网映射地址」，若某监控任务的 target
+// 恰为唯一一个同协议穿透任务的当前映射地址，则自动建立关联并把 target 换回内网地址——
+// 升级后旧任务无需手动编辑即可跟随映射变化。匹配不唯一（无法确定归属）时跳过，保留手动地址。
+// 返回首个错误（调用方不写完成标记，下次启动重试；已迁移行因 stun_task_id 非空自然跳过）。
+func migrateStunRefs() error {
+	rows, err := core.Query("SELECT id, type, target FROM monitor_task WHERE stun_task_id IS NULL AND type IN ('TCP','UDP')")
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		target := rowStr(r, "target")
+		if target == "" {
+			continue
+		}
+		matches, err := core.Query("SELECT id, target_ip, target_port FROM stun_task WHERE protocol=? AND mapped_addr=?",
+			strings.ToUpper(rowStr(r, "type")), target)
+		if err != nil {
+			return err
+		}
+		if len(matches) != 1 {
+			continue
+		}
+		s := matches[0]
+		inner := rowStr(s, "target_ip") + ":" + strconv.FormatInt(rowInt64(s, "target_port"), 10)
+		if _, err := core.Update("UPDATE monitor_task SET stun_task_id=?, target=? WHERE id=?",
+			rowInt64(s, "id"), inner, rowInt64(r, "id")); err != nil {
+			return errors.New("迁移存量监控任务 #" + strconv.FormatInt(rowInt64(r, "id"), 10) + " 的 STUN 关联失败: " + err.Error())
+		}
+	}
+	return nil
+}
+
+// attachStunInfo 为关联 STUN 穿透任务的监控行附加当前内网地址与最新外网映射地址
+// （stun_inner / stun_name / stun_mapped），供列表展示「内网目标 + 实时外网映射」；
+// 一次性查询全部穿透任务，避免逐行查询。关联的穿透任务已被删除时标记 stun_missing，
+// 前端据此提示重选目标。
+func attachStunInfo(rows []*core.Row) {
+	tasks, err := core.Query("SELECT id, name, target_ip, target_port, mapped_addr FROM stun_task")
+	if err != nil {
+		return
+	}
+	byID := make(map[int64]*core.Row, len(tasks))
+	for _, t := range tasks {
+		byID[rowInt64(t, "id")] = t
+	}
+	for _, r := range rows {
+		sid := rowInt64(r, "stun_task_id")
+		if sid <= 0 {
+			continue
+		}
+		if s := byID[sid]; s != nil {
+			r.Set("stun_name", rowStr(s, "name"))
+			r.Set("stun_inner", rowStr(s, "target_ip")+":"+strconv.FormatInt(rowInt64(s, "target_port"), 10))
+			r.Set("stun_mapped", rowStr(s, "mapped_addr"))
+		} else {
+			r.Set("stun_missing", true)
+		}
+	}
 }
 
 func normalizeMethod(m string) string {
@@ -454,9 +593,13 @@ func statusOK(code, expect int) bool {
 }
 
 func probeTCP(task *core.Row, timeout int) (bool, string, error) {
-	hp := hostPort(task)
+	target, stunName, err := resolveTarget(task)
+	if err != nil {
+		return false, "", err
+	}
+	hp := splitHostPort(target)
 	if hp == nil {
-		return false, "", errors.New("探测目标需为 host:port 格式: " + rowStr(task, "target"))
+		return false, "", errors.New("探测目标需为 host:port 格式: " + target)
 	}
 	if _, err := strconv.Atoi(strings.TrimSpace(hp[1])); err != nil {
 		return false, "", errors.New("TCP 探测端口非法: " + hp[1])
@@ -466,34 +609,105 @@ func probeTCP(task *core.Row, timeout int) (bool, string, error) {
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(hp[0], strings.TrimSpace(hp[1])), time.Duration(timeout)*time.Second)
 	if err != nil {
 		// 向上抛出走周期内重试：连接超时/被拒在链路抖动、目标端 backlog 满时多为一次性
-		return false, "", transientErr{msg: "TCP 连接失败: " + err.Error()}
+		return false, "", transientErr{msg: stunTargetDesc(stunName, target) + "TCP 连接失败: " + err.Error()}
 	}
 	_ = conn.Close()
+	if stunName != "" {
+		return true, stunTargetDesc(stunName, target) + "TCP 连接成功", nil
+	}
 	return true, "TCP 连接成功", nil
 }
 
 // probeUDP 入口：DNS（53 端口）走标准查询，其余端口走尽力型探测（与 Java probeUdp 一致）。
 func probeUDP(task *core.Row, timeout int) (bool, string, error) {
-	hp := hostPort(task)
+	target, stunName, err := resolveTarget(task)
+	if err != nil {
+		return false, "", err
+	}
+	hp := splitHostPort(target)
 	if hp == nil {
-		return false, "", errors.New("探测目标需为 host:port 格式: " + rowStr(task, "target"))
+		return false, "", errors.New("探测目标需为 host:port 格式: " + target)
 	}
 	port, err := strconv.Atoi(strings.TrimSpace(hp[1]))
 	if err != nil {
 		return false, "", errors.New("UDP 探测端口非法: " + hp[1])
 	}
-	// DNS 服务器对无关随机报文根本不回包，必须发标准查询，否则永远判故障
-	if port == 53 {
-		return probeDNS(hp[0], timeout)
+	// DNS 判定按配置目标端口（穿透后的外网端口是 NAT 随机映射，不代表服务语义）：
+	// 内网目标 53 端口即 DNS 服务，应对映射地址发标准查询而非尽力探测。
+	dnsPort := port
+	if cfg := splitHostPort(rowStr(task, "target")); cfg != nil {
+		if p, perr := strconv.Atoi(strings.TrimSpace(cfg[1])); perr == nil {
+			dnsPort = p
+		}
 	}
-	return probeUDPBestEffort(hp[0], port, timeout)
+	// DNS 服务器对无关随机报文根本不回包，必须发标准查询，否则永远判故障。
+	// 关联 STUN 时详情/错误统一补「经 STUN…外网映射 …」前缀，告警里能区分内网配置与实际探测地址。
+	if dnsPort == 53 {
+		up, desc, perr := probeDNS(hp[0], port, timeout) // 经 STUN 穿透时端口为外网映射端口，不能写死 53
+		return up, withStunDesc(stunName, target, desc), withStunErr(stunName, target, perr)
+	}
+	up, desc, perr := probeUDPBestEffort(hp[0], port, timeout)
+	return up, withStunDesc(stunName, target, desc), withStunErr(stunName, target, perr)
+}
+
+// resolveTarget 本次探测实际使用的目标地址：关联了 STUN 穿透任务（stun_task_id > 0）时
+// 实时读取其最新外网映射地址，穿透映射变化后无需修改监控任务；未关联时直接使用配置目标。
+// 关联失败分两类：穿透任务已删除属配置失效，返回终止性错误（不重试，需人工重选）；
+// 暂无映射地址属穿透重建中的瞬时状态，返回瞬时故障由周期内重试吸收，仍失败则计入失败次数。
+func resolveTarget(task *core.Row) (string, string, error) {
+	target := rowStr(task, "target")
+	sid := rowInt64(task, "stun_task_id")
+	if sid <= 0 {
+		return target, "", nil
+	}
+	row, err := core.QueryOne("SELECT name, mapped_addr FROM stun_task WHERE id=?", sid)
+	if err != nil {
+		return "", "", transientErr{msg: "查询 STUN 穿透任务失败: " + err.Error()}
+	}
+	if row == nil {
+		return "", "", errors.New("关联的 STUN 穿透任务已删除，请编辑任务重新选择探测目标")
+	}
+	name := rowStr(row, "name")
+	mapped := rowStr(row, "mapped_addr")
+	if mapped == "" {
+		return "", name, transientErr{msg: "STUN 穿透任务「" + name + "」暂无外网映射地址（未穿透成功或任务未启动）"}
+	}
+	return mapped, name, nil
+}
+
+// stunTargetDesc 关联 STUN 任务时的探测目标描述，便于告警里区分「内网配置」与「实际探测地址」。
+func stunTargetDesc(stunName, target string) string {
+	if stunName == "" {
+		return ""
+	}
+	return "经 STUN「" + stunName + "」外网映射 " + target + " "
+}
+
+// withStunDesc 为探测详情补充「经 STUN…外网映射 …」前缀；未关联 STUN 时原样返回。
+func withStunDesc(stunName, target, desc string) string {
+	if stunName == "" || desc == "" {
+		return desc
+	}
+	return stunTargetDesc(stunName, target) + desc
+}
+
+// withStunErr 补充同样的前缀并保留 transientErr 可重试语义，确保告警详情能定位实际探测地址。
+func withStunErr(stunName, target string, err error) error {
+	if stunName == "" || err == nil {
+		return err
+	}
+	var te transientErr
+	if errors.As(err, &te) {
+		return transientErr{msg: stunTargetDesc(stunName, target) + te.msg}
+	}
+	return errors.New(stunTargetDesc(stunName, target) + err.Error())
 }
 
 // probeDNS 发送标准 A 记录查询，收到 ID 匹配且 QR=1 的应答即判可用（NXDOMAIN 等错误码同样
 // 证明解析服务存活）；DNS 是有应答服务，超时无应答抛可重试错误，交由周期内重试吸收上游递归的偶发慢应答。
-func probeDNS(host string, timeout int) (bool, string, error) {
+func probeDNS(host string, port, timeout int) (bool, string, error) {
 	query := dnsQuery(dnsProbeName, rand.Intn(0x10000))
-	conn, err := net.Dial("udp", net.JoinHostPort(host, "53"))
+	conn, err := net.Dial("udp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		// 地址解析失败/不可达：属瞬时故障，可重试
 		return false, "", transientErr{msg: "DNS 连接失败: " + err.Error()}
@@ -710,11 +924,7 @@ func splitHostPort(target string) []string {
 	return []string{target[:c], target[c+1:]}
 }
 
-// hostPort 取任务的 host/port，格式非法（存量脏数据）时返回 nil。
-func hostPort(task *core.Row) []string {
-	return splitHostPort(rowStr(task, "target"))
-}
-
+// mustGet 取监控任务行，不存在时报错。
 func mustGet(id int64) (*core.Row, error) {
 	row, err := core.QueryOne("SELECT * FROM monitor_task WHERE id=?", id)
 	if err != nil {

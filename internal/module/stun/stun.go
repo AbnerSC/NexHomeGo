@@ -354,6 +354,11 @@ func deleteTask(c *web.Ctx) error {
 	if err != nil {
 		return err
 	}
+	// 删除保护：可用性监控任务关联后探测依赖本任务的外网映射地址，删除会使监控失效，须先解除引用
+	if err := checkMonitorRefs(id); err != nil {
+		core.LogWarn(core.LogStun, "删除穿透任务 #"+strconv.FormatInt(id, 10)+" 被拒绝: "+err.Error())
+		return err
+	}
 	stopTask(id)
 	if _, err := core.Update("DELETE FROM stun_task WHERE id=?", id); err != nil {
 		return err
@@ -362,6 +367,40 @@ func deleteTask(c *web.Ctx) error {
 	core.LogInfo(core.LogStun, "删除穿透任务 #"+strconv.FormatInt(id, 10)+": "+strField(task, "name"))
 	c.Ok("已删除")
 	return nil
+}
+
+// monitorRefs 返回引用该穿透任务的可用性监控任务名称（按名称排序，供删除保护提示）。
+func monitorRefs(id int64) ([]string, error) {
+	rows, err := core.Query("SELECT name FROM monitor_task WHERE stun_task_id=? ORDER BY name", id)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(rows))
+	for _, r := range rows {
+		names = append(names, strField(r, "name"))
+	}
+	return names, nil
+}
+
+// checkMonitorRefs 删除保护检查：仍被可用性监控任务引用时返回 400（列出前 3 个任务名），禁止删除。
+func checkMonitorRefs(id int64) error {
+	refs, err := monitorRefs(id)
+	if err != nil {
+		return err
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	shown := refs
+	if len(shown) > 3 {
+		shown = shown[:3]
+	}
+	msg := "该穿透任务正被 " + strconv.Itoa(len(refs)) + " 个可用性监控任务引用（" + strings.Join(shown, "、")
+	if len(refs) > len(shown) {
+		msg += " 等"
+	}
+	msg += "），请先在「可用性监控」中修改这些任务的目标后再删除"
+	return core.NewBadRequest("%s", msg)
 }
 
 // ---------- 表单校验 ----------

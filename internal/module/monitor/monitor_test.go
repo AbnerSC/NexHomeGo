@@ -288,6 +288,246 @@ func TestProbeUDPBestEffortUp(t *testing.T) {
 	}
 }
 
+// ---------- STUN 穿透关联 ----------
+
+// TestProbeFollowsStunMappedAddr 回归：TCP 探测任务关联 STUN 穿透任务后，实际探测地址必须
+// 实时取 stun_task.mapped_addr（外网映射）而非配置存的内网地址——映射变化后无需修改监控任务。
+func TestProbeFollowsStunMappedAddr(t *testing.T) {
+	setupTestDB(t)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	first := ln.Addr().String()
+
+	stunID, err := core.Insert(`INSERT INTO stun_task(name, protocol, target_ip, target_port, mapped_addr, enabled, status)
+		VALUES('穿透联动','TCP','10.0.0.9',8080,?,1,'RUNNING')`, first)
+	if err != nil {
+		t.Fatalf("插入穿透任务: %v", err)
+	}
+	// 内网地址填必然拒绝的端口：探测若仍用 target 会失败，能通过即证明用了外网映射地址
+	id, err := core.Insert(`INSERT INTO monitor_task(name, type, target, stun_task_id, interval_sec, timeout_sec, fail_threshold, enabled)
+		VALUES('跟随映射','TCP','127.0.0.1:1',?,15,3,1,1)`, stunID)
+	if err != nil {
+		t.Fatalf("插入监控任务: %v", err)
+	}
+
+	up, detail, perr := doProbe(mustGetRowForTest(t, id), 3)
+	if perr != nil || !up {
+		t.Fatalf("关联 STUN 任务时应探测外网映射地址: up=%v detail=%q err=%v", up, detail, perr)
+	}
+	if !strings.Contains(detail, "穿透联动") || !strings.Contains(detail, first) {
+		t.Errorf("探测详情应标明 STUN 任务与实际地址，实际: %q", detail)
+	}
+
+	// 映射地址变化（如穿透重建换端口）：下个周期自动跟随，无需编辑监控任务
+	ln2, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln2.Close()
+	if _, err := core.Update("UPDATE stun_task SET mapped_addr=? WHERE id=?", ln2.Addr().String(), stunID); err != nil {
+		t.Fatalf("更新映射地址: %v", err)
+	}
+	if up, detail, perr := doProbe(mustGetRowForTest(t, id), 3); perr != nil || !up {
+		t.Errorf("映射地址变化后应自动跟随: up=%v detail=%q err=%v", up, detail, perr)
+	}
+
+	// 无外网映射地址（未穿透/任务停止）：判故障并给出明确原因，而非静默探测内网地址
+	if _, err := core.Update("UPDATE stun_task SET mapped_addr='' WHERE id=?", stunID); err != nil {
+		t.Fatalf("清空映射地址: %v", err)
+	}
+	up, _, perr = doProbe(mustGetRowForTest(t, id), 3)
+	if up || perr == nil || !strings.Contains(perr.Error(), "暂无外网映射地址") {
+		t.Errorf("无映射地址应判故障并提示原因: up=%v err=%v", up, perr)
+	}
+}
+
+// TestProbeUDPStunDetail 回归：UDP 关联 STUN 任务时，DNS / 尽力型两条失败路径的详情都必须带
+// 「经 STUN…外网映射 …」上下文，告警里能区分内网配置与实际探测地址（与 TCP 一致）。
+func TestProbeUDPStunDetail(t *testing.T) {
+	setupTestDB(t)
+	// 127.0.0.1:1 无监听：DNS 分支会收到 ICMP 端口不可达/瞬时错误，尽力型分支判端口不可达
+	stunID, err := core.Insert(`INSERT INTO stun_task(name, protocol, target_ip, target_port, mapped_addr, enabled, status)
+		VALUES('UDP穿透','UDP','10.0.0.9',53,'127.0.0.1:1',1,'RUNNING')`)
+	if err != nil {
+		t.Fatalf("插入穿透任务: %v", err)
+	}
+	cases := []struct{ name, target string }{
+		{"DNS 分支", "10.0.0.9:53"},  // 内网目标 53 端口 → 走标准 DNS 查询
+		{"尽力型分支", "10.0.0.9:9999"}, // 非 53 端口 → 走尽力型探测
+	}
+	for _, c := range cases {
+		id, err := core.Insert(`INSERT INTO monitor_task(name, type, target, stun_task_id, interval_sec, timeout_sec, fail_threshold, enabled)
+			VALUES(?, 'UDP', ?, ?, 15, 3, 1, 1)`, c.name, c.target, stunID)
+		if err != nil {
+			t.Fatalf("插入监控任务: %v", err)
+		}
+		up, detail, perr := doProbe(mustGetRowForTest(t, id), 3)
+		if up {
+			t.Fatalf("%s: 探测 127.0.0.1:1 不应判可用", c.name)
+		}
+		got := detail
+		if perr != nil {
+			got = perr.Error()
+		}
+		if !strings.Contains(got, "经 STUN「UDP穿透」外网映射 127.0.0.1:1") {
+			t.Errorf("%s: 告警详情应包含 STUN 任务与外网映射地址，实际: %q", c.name, got)
+		}
+	}
+}
+
+// TestValidateStunRef 回归：关联的 STUN 任务必须存在且协议与探测类型一致。
+func TestValidateStunRef(t *testing.T) {
+	setupTestDB(t)
+	stunID, err := core.Insert(`INSERT INTO stun_task(name, protocol, target_ip, target_port)
+		VALUES('UDP穿透','UDP','10.0.0.9',53)`)
+	if err != nil {
+		t.Fatalf("插入穿透任务: %v", err)
+	}
+	base := func(typ string, sid int) map[string]interface{} {
+		return map[string]interface{}{"name": "n", "type": typ, "target": "10.0.0.9:53", "stun_task_id": float64(sid)}
+	}
+	if err := validate(base("TCP", int(stunID))); err == nil {
+		t.Error("协议不一致应校验失败")
+	}
+	if err := validate(base("UDP", int(stunID))); err != nil {
+		t.Errorf("协议一致应通过校验: %v", err)
+	}
+	if err := validate(base("UDP", 999999)); err == nil {
+		t.Error("关联不存在的穿透任务应校验失败")
+	}
+}
+
+// TestToggleClearsMissingStunRef 回归：STUN 任务被删除后，列表启停开关复用保存提交
+// stun_task_id=0（前端 stun_missing 时解除失效关联），后端应接受并把关联列置 NULL，
+// 而不是因 validateStunRef 拒绝导致开关永远 400。
+func TestToggleClearsMissingStunRef(t *testing.T) {
+	setupTestDB(t)
+	id, err := core.Insert(`INSERT INTO monitor_task(name, type, target, stun_task_id)
+		VALUES('失效关联','TCP','192.168.1.10:8080',999999)`)
+	if err != nil {
+		t.Fatalf("插入监控任务: %v", err)
+	}
+	b := map[string]interface{}{
+		"name": "失效关联", "type": "TCP", "target": "192.168.1.10:8080",
+		"stun_task_id": float64(0), "enabled": false,
+	}
+	if err := validate(b); err != nil {
+		t.Fatalf("stun_task_id=0 应通过校验（失效关联已由前端解除）: %v", err)
+	}
+	if got := stunTaskArg(b, "TCP"); got != nil {
+		t.Fatalf("stun_task_id=0 应写 NULL，实际 %v", got)
+	}
+	if _, err := core.Update("UPDATE monitor_task SET enabled=?, stun_task_id=? WHERE id=?",
+		0, stunTaskArg(b, "TCP"), id); err != nil {
+		t.Fatalf("更新失败: %v", err)
+	}
+	row, err := core.QueryOne("SELECT stun_task_id, enabled FROM monitor_task WHERE id=?", id)
+	if err != nil || row == nil {
+		t.Fatalf("查询任务失败: %v", err)
+	}
+	if rowInt64(row, "stun_task_id") != 0 {
+		t.Errorf("失效关联应被置 NULL，实际 stun_task_id=%d", rowInt64(row, "stun_task_id"))
+	}
+	if rowInt(row, "enabled") != 0 {
+		t.Errorf("开关状态应更新为停用，实际 enabled=%d", rowInt(row, "enabled"))
+	}
+}
+
+// TestMigrateStunRefs 回归：旧库升级时，存量任务若 target 恰为唯一同协议穿透任务的映射地址，
+// 应自动建立关联并把 target 换回内网地址；匹配不唯一时保留原样。
+func TestMigrateStunRefs(t *testing.T) {
+	setupTestDB(t)
+	stunID, err := core.Insert(`INSERT INTO stun_task(name, protocol, target_ip, target_port, mapped_addr)
+		VALUES('旧穿透','TCP','192.168.1.10',8080,'1.2.3.4:40001')`)
+	if err != nil {
+		t.Fatalf("插入穿透任务: %v", err)
+	}
+	// 歧义场景：两个穿透任务映射地址相同，无法确定归属，迁移应跳过
+	if _, err := core.Insert(`INSERT INTO stun_task(name, protocol, target_ip, target_port, mapped_addr)
+		VALUES('重复映射','TCP','192.168.1.11',80,'2.2.2.2:40002')`); err != nil {
+		t.Fatalf("插入穿透任务: %v", err)
+	}
+	if _, err := core.Insert(`INSERT INTO stun_task(name, protocol, target_ip, target_port, mapped_addr)
+		VALUES('重复映射2','TCP','192.168.1.12',80,'2.2.2.2:40002')`); err != nil {
+		t.Fatalf("插入穿透任务: %v", err)
+	}
+
+	okID, err := core.Insert(`INSERT INTO monitor_task(name, type, target) VALUES('旧任务','TCP','1.2.3.4:40001')`)
+	if err != nil {
+		t.Fatalf("插入监控任务: %v", err)
+	}
+	ambID, err := core.Insert(`INSERT INTO monitor_task(name, type, target) VALUES('歧义任务','TCP','2.2.2.2:40002')`)
+	if err != nil {
+		t.Fatalf("插入监控任务: %v", err)
+	}
+
+	if err := migrateStunRefs(); err != nil {
+		t.Fatalf("migrateStunRefs: %v", err)
+	}
+
+	row, err := core.QueryOne("SELECT target, stun_task_id FROM monitor_task WHERE id=?", okID)
+	if err != nil || row == nil {
+		t.Fatalf("查询迁移结果失败: %v", err)
+	}
+	if rowInt64(row, "stun_task_id") != stunID || rowStr(row, "target") != "192.168.1.10:8080" {
+		t.Errorf("存量任务应迁移为内网地址并关联穿透任务，实际 target=%q stun_task_id=%d",
+			rowStr(row, "target"), rowInt64(row, "stun_task_id"))
+	}
+	amb, err := core.QueryOne("SELECT target, stun_task_id FROM monitor_task WHERE id=?", ambID)
+	if err != nil || amb == nil {
+		t.Fatalf("查询歧义任务失败: %v", err)
+	}
+	if rowInt64(amb, "stun_task_id") != 0 || rowStr(amb, "target") != "2.2.2.2:40002" {
+		t.Errorf("歧义匹配应保留原样，实际 target=%q stun_task_id=%d", rowStr(amb, "target"), rowInt64(amb, "stun_task_id"))
+	}
+}
+
+// TestMigrateStunRefsOnce 回归：存量迁移按 app_config 一次性标记触发——成功后写入标记，
+// 后续启动不再重复迁移（避免误改后来新增的、target 恰等于映射地址的现网任务）；
+// 与「加列」动作解耦，补列后迁移失败/中断不会永久跳过。
+func TestMigrateStunRefsOnce(t *testing.T) {
+	setupTestDB(t)
+	stunID, err := core.Insert(`INSERT INTO stun_task(name, protocol, target_ip, target_port, mapped_addr)
+		VALUES('一次性穿透','TCP','192.168.1.10',8080,'198.51.100.7:40001')`)
+	if err != nil {
+		t.Fatalf("插入穿透任务: %v", err)
+	}
+	oldID, err := core.Insert(`INSERT INTO monitor_task(name, type, target) VALUES('升级前任务','TCP','198.51.100.7:40001')`)
+	if err != nil {
+		t.Fatalf("插入监控任务: %v", err)
+	}
+
+	migrateStunRefsOnce()
+	row, err := core.QueryOne("SELECT target, stun_task_id FROM monitor_task WHERE id=?", oldID)
+	if err != nil || row == nil {
+		t.Fatalf("查询迁移结果失败: %v", err)
+	}
+	if rowInt64(row, "stun_task_id") != stunID || rowStr(row, "target") != "192.168.1.10:8080" {
+		t.Errorf("首次执行应迁移存量任务，实际 target=%q stun_task_id=%d", rowStr(row, "target"), rowInt64(row, "stun_task_id"))
+	}
+	if v, err := core.GetConfig(stunRefMigratedKey); err != nil || v != "1" {
+		t.Fatalf("迁移成功应写入一次性标记，实际 value=%q err=%v", v, err)
+	}
+
+	// 标记已存在：之后新增的「target 恰等于映射地址」任务不再被自动迁移
+	lateID, err := core.Insert(`INSERT INTO monitor_task(name, type, target) VALUES('后来任务','TCP','198.51.100.7:40001')`)
+	if err != nil {
+		t.Fatalf("插入后来任务: %v", err)
+	}
+	migrateStunRefsOnce()
+	late, err := core.QueryOne("SELECT target, stun_task_id FROM monitor_task WHERE id=?", lateID)
+	if err != nil || late == nil {
+		t.Fatalf("查询后来任务失败: %v", err)
+	}
+	if rowInt64(late, "stun_task_id") != 0 || rowStr(late, "target") != "198.51.100.7:40001" {
+		t.Errorf("标记存在时不应重复迁移，实际 target=%q stun_task_id=%d", rowStr(late, "target"), rowInt64(late, "stun_task_id"))
+	}
+}
+
 // ---------- 断言辅助 ----------
 
 func assertTask(t *testing.T, id int64, wantStatus string, wantFail int) {

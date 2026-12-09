@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/mattn/go-sqlite3"
+
 	"NexHomeGo/internal/core"
 )
 
@@ -526,5 +528,70 @@ func TestRelayLimiter(t *testing.T) {
 	}
 	if !full.allow("10.0.0.1", now) {
 		t.Fatal("表满不得影响已记录源")
+	}
+}
+
+// ==================== 删除保护：被可用性监控引用时禁止删除 ====================
+
+// TestCheckMonitorRefs 删除穿透任务前的引用检查：无引用放行；有引用返回 400 并列出
+// 任务名（超过 3 个以「等」省略）；关联到其它穿透任务的监控不计入；引用解除后放行。
+func TestCheckMonitorRefs(t *testing.T) {
+	dir := t.TempDir()
+	if err := core.InitDB(dir + "/test.db"); err != nil {
+		t.Fatalf("InitDB: %v", err)
+	}
+	t.Cleanup(core.CloseDB)
+
+	sid, err := core.Insert(`INSERT INTO stun_task(name, protocol, target_ip, target_port)
+		VALUES('穿透A','TCP','192.168.1.10',8080)`)
+	if err != nil {
+		t.Fatalf("insert stun_task: %v", err)
+	}
+	sid2, err := core.Insert(`INSERT INTO stun_task(name, protocol, target_ip, target_port)
+		VALUES('穿透B','TCP','192.168.1.11',8081)`)
+	if err != nil {
+		t.Fatalf("insert stun_task: %v", err)
+	}
+
+	if err := checkMonitorRefs(sid); err != nil {
+		t.Fatalf("无引用时应允许删除: %v", err)
+	}
+
+	// 关联到其它穿透任务的监控不构成引用
+	if _, err := core.Insert(`INSERT INTO monitor_task(name, type, target, stun_task_id)
+		VALUES('其它监控','TCP','192.168.1.11:8081',?)`, sid2); err != nil {
+		t.Fatalf("insert monitor_task: %v", err)
+	}
+	if err := checkMonitorRefs(sid); err != nil {
+		t.Fatalf("其它任务的引用不应阻止删除: %v", err)
+	}
+
+	for _, n := range []string{"监控B", "监控A", "监控C", "监控D"} {
+		if _, err := core.Insert(`INSERT INTO monitor_task(name, type, target, stun_task_id)
+			VALUES(?,'TCP','192.168.1.10:8080',?)`, n, sid); err != nil {
+			t.Fatalf("insert monitor_task: %v", err)
+		}
+	}
+	err = checkMonitorRefs(sid)
+	if err == nil {
+		t.Fatal("有引用时应禁止删除")
+	}
+	msg := err.Error()
+	// 4 个引用：按名称排序列出前 3 个 +「等」，不展示第 4 个
+	for _, want := range []string{"4 个可用性监控任务", "监控A", "监控B", "监控C", "等"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("提示缺少 %q: %s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "监控D") {
+		t.Errorf("超过 3 个应省略后续名称: %s", msg)
+	}
+
+	// 引用全部解除后允许删除
+	if _, err := core.Update("DELETE FROM monitor_task WHERE stun_task_id=?", sid); err != nil {
+		t.Fatalf("clean refs: %v", err)
+	}
+	if err := checkMonitorRefs(sid); err != nil {
+		t.Fatalf("引用解除后应允许删除: %v", err)
 	}
 }

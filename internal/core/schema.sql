@@ -252,6 +252,9 @@ CREATE INDEX IF NOT EXISTS idx_notify_log_id ON notify_log (id DESC);
 -- 服务/端口可用性监控任务表
 -- type   : HTTP / HTTPS（URL 探测，按状态码/关键字判定） / TCP（连接探测） / UDP（尽力探测）
 -- target : HTTP(S) 为完整 URL；TCP/UDP 为 host:port
+-- stun_task_id : TCP/UDP 可关联 STUN 穿透任务（引用 stun_task.id）。关联后 target 保存穿透任务的内网地址
+--               供界面展示，实际探测时实时读取 stun_task.mapped_addr（最新外网映射地址），
+--               穿透地址变化无需修改监控任务；无外网映射地址时探测判故障并提示原因
 -- last_status : UP / DOWN / UNKNOWN（UNKNOWN 表示尚未探测）
 -- fail_count  : 连续失败次数（用于阈值告警与去抖），恢复成功后清零
 CREATE TABLE IF NOT EXISTS monitor_task (
@@ -259,6 +262,7 @@ CREATE TABLE IF NOT EXISTS monitor_task (
     name               TEXT NOT NULL,
     type               TEXT NOT NULL DEFAULT 'HTTP',
     target             TEXT NOT NULL,
+    stun_task_id       INTEGER,
     method             TEXT NOT NULL DEFAULT 'GET',
     keyword            TEXT,
     expect_status      INTEGER NOT NULL DEFAULT 200,
