@@ -7,6 +7,10 @@ let netSourceIP = '';             // 服务端识别出的来源 IP（悬停提�
 let navProbeUrl = '';             // 内网探测链接（如路由器管理地址），空=未启用
 let navProbeLan = null;           // 浏览器探测内网链接的结果（true=可达/处于内网，false=不可达，null=未探测）
 
+// 背景磨砂参数：清晰度 100%=壁纸原样，0%=最强磨砂；未配置时按默认 60%（模糊 12px，与 CSS fallback 一致）
+const NAV_BG_BLUR_MAX = 30;       // 最大模糊半径（px），清晰度 0% 时的值
+const NAV_BG_CLARITY_DEF = 60;    // 默认清晰度百分比
+
 // 导航数据与图标分析缓存：内外网切换、磁贴重绘直接复用，不发请求、不重复分析，切换即时生效
 let navItems = [];                // /api/nav/items 全量条目（进入首页或管理视图时刷新）
 let navCfg = {};                  // /api/nav/settings 配置（内网探测链接 / 背景图）
@@ -134,10 +138,12 @@ async function renderNavView() {
         : (basis || '自动模式：按访问来源 / 内网探测结果自动选择内网或外网地址');
     // 背景图：系统内相对路径补 API 前缀（安全入口模式），外部直链原样使用；经 CSS 变量交给 ::before 渲染
     const bg = (navCfg && navCfg.bgUrl) || '';
-    // 遮罩浓度：用户配置 0~1 时内联注入；未配置/非法走 CSS 内的主题默认（浅 .16 / 深 .38）
-    const maskv = parseFloat(navCfg && navCfg.bgMask);
-    const maskVar = bg && maskv >= 0 && maskv <= 1 ? `;--nav-mask:${maskv}` : '';
-    const bgAttr = bg ? ` style="--nav-bg:url('${esc(iconSrc(bg))}')${maskVar}"` : '';
+    // 背景清晰度（磨砂模糊反向）：1=壁纸原样、0=最强磨砂，换算成模糊半径经 --nav-blur 交给 ::before；
+    // 未配置/非法按默认 60%（模糊 12px，与 CSS fallback 一致）
+    const clarityv = parseFloat(navCfg && navCfg.bgClarity);
+    const clarity = clarityv >= 0 && clarityv <= 1 ? clarityv : NAV_BG_CLARITY_DEF / 100;
+    const blurVar = bg ? `;--nav-blur:${Math.round((1 - clarity) * NAV_BG_BLUR_MAX)}px` : '';
+    const bgAttr = bg ? ` style="--nav-bg:url('${esc(iconSrc(bg))}')${blurVar}"` : '';
     let html = `
       <div class="nav-page${bg ? ' has-bg' : ''}"${bgAttr}>
       <div class="toolbar">
@@ -438,18 +444,20 @@ window.navProbeForm = async () => {
     }));
 };
 
-/** 导航背景设置：系统内路径（/images/xx、/nav-icons/xx）或外部 http(s) 图片直链；遮罩浓度可调 */
+/** 导航背景设置：系统内路径（/images/xx、/nav-icons/xx）或外部 http(s) 图片直链；背景清晰度（磨砂模糊度）可调 */
 window.navBgForm = async () => {
     let cfg = {};
     try { cfg = await api('GET', '/api/nav/settings'); } catch (e) { /* ignore */ }
-    // 遮罩浓度：空=跟随主题（浅 16% / 深 38%），滑杆停在主题默认值上仅作示意；拖动后转为自定义值
-    const defMask = currentTheme() === 'dark' ? 38 : 16;
-    const savedMask = parseFloat(cfg.bgMask);
-    const hasMask = savedMask >= 0 && savedMask <= 1;
-    let maskValue = hasMask ? savedMask.toFixed(2) : '';
-    const paintMask = () => {
-        $('#navMaskRange').value = maskValue === '' ? defMask : Math.round(parseFloat(maskValue) * 100);
-        $('#navMaskVal').textContent = maskValue === '' ? '跟随主题' : Math.round(parseFloat(maskValue) * 100) + '%';
+    // 背景清晰度与磨砂模糊互为反向：滑杆越大壁纸越清晰、越小模糊越强；存储 bgClarity 为 0~1 清晰度。
+    // 空=默认 60%（模糊 12px），滑杆停在默认值上仅作示意；拖动后转为自定义值
+    const savedClarity = parseFloat(cfg.bgClarity);
+    const hasClarity = savedClarity >= 0 && savedClarity <= 1;
+    let clarityValue = hasClarity ? savedClarity.toFixed(2) : '';
+    // 清晰度 0~1 -> 百分比（0~100）
+    const pct = v => Math.round(parseFloat(v) * 100);
+    const paintClarity = () => {
+        $('#navClarityRange').value = clarityValue === '' ? NAV_BG_CLARITY_DEF : pct(clarityValue);
+        $('#navClarityVal').textContent = clarityValue === '' ? '默认' : pct(clarityValue) + '%';
     };
     modal('导航背景设置', `
       <form id="navBgFormEl" class="form-grid">
@@ -461,27 +469,27 @@ window.navBgForm = async () => {
           <div class="small muted">系统内地址两种来源：①「图片管理」中上传的图片（/nav-icons/xxx.png）；② 自行放入程序 data/images 目录的文件，以 /images/bg.png 引用。
             外部地址为任意 http(s) 图片直链。背景铺满导航首页，仅影响首页观感；留空则恢复当前主题的默认底。</div>
         </div>
-        <div class="field full"><label>背景遮罩浓度 <span class="muted small">（叠在壁纸上的暗化层：越小壁纸越清晰，越大白色名称越易读）</span></label>
+        <div class="field full"><label>背景清晰度 <span class="muted small">（磨砂玻璃效果：越大壁纸越清晰，越小背景越模糊）</span></label>
           <div style="display:flex;gap:10px;align-items:center">
-            <input type="range" id="navMaskRange" min="0" max="100" value="${hasMask ? Math.round(savedMask * 100) : defMask}" style="flex:1">
-            <span class="small" id="navMaskVal" style="min-width:70px;text-align:right"></span>
-            <button type="button" class="btn small" id="navMaskAuto">默认</button>
+            <input type="range" id="navClarityRange" min="0" max="100" value="${hasClarity ? pct(savedClarity) : NAV_BG_CLARITY_DEF}" style="flex:1">
+            <span class="small" id="navClarityVal" style="min-width:70px;text-align:right"></span>
+            <button type="button" class="btn small" id="navClarityAuto">默认</button>
           </div>
-          <div class="small muted">点「默认」恢复自动：浅色 16%、深色 38% 随主题切换。仅设置了背景图时生效。</div>
+          <div class="small muted">点「默认」恢复 60%（轻度磨砂）。仅设置了背景图时生效。</div>
         </div>
         <div class="form-foot full">
           <button type="button" class="btn" onclick="closeModal()">取消</button>
           <button class="btn primary">保存</button>
         </div>
       </form>`);
-    $('#navMaskRange').addEventListener('input', () => {
-        maskValue = (Number($('#navMaskRange').value) / 100).toFixed(2);
-        paintMask();
+    $('#navClarityRange').addEventListener('input', () => {
+        clarityValue = (Number($('#navClarityRange').value) / 100).toFixed(2);
+        paintClarity();
     });
-    $('#navMaskAuto').addEventListener('click', () => { maskValue = ''; paintMask(); });
-    paintMask();
+    $('#navClarityAuto').addEventListener('click', () => { clarityValue = ''; paintClarity(); });
+    paintClarity();
     $('#navBgFormEl').addEventListener('submit', submitBusy(async e => {
-        const body = { bgUrl: new FormData(e.target).get('bgUrl').trim(), bgMask: maskValue };
+        const body = { bgUrl: new FormData(e.target).get('bgUrl').trim(), bgClarity: clarityValue };
         try {
             await api('PUT', '/api/nav/settings', body);
             closeModal(); toast('已保存'); renderHome();

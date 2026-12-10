@@ -526,6 +526,11 @@ td .badge.badge-wrap { word-break: normal; overflow-wrap: break-word; line-heigh
 .btn.icon { width: 30px; height: 32px; padding: 0; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
 .btn.icon.invisible { visibility: hidden; pointer-events: none; }
 
+/* 顶栏 GitHub 入口（图标式链接按钮）：方形胶囊，align-self 拉伸到与相邻按钮同高（含窄屏 padding 变化），
+   SVG 图形跟随文字色 */
+.btn.gh-link { width: 30px; padding: 0; justify-content: center; align-self: stretch; }
+.btn.gh-link svg { width: 16px; height: 16px; display: block; fill: currentColor; }
+
 th, td {
     text-align: left;
     padding: 10px;
@@ -1035,7 +1040,8 @@ code {
 .page-error-msg { color: var(--err-fg); }
 
 /* ---------- 导航首页：背景图 + SunPanel 风格图标墙 ---------- */
-/* 负外边距让背景铺满整个内容区；::before 承载背景图（清晰铺满不模糊，叠加轻暗化保证白字可读），
+/* 负外边距让背景铺满整个内容区；::before 承载背景图，清晰度滑杆经 --nav-blur 控制磨砂模糊
+   （半径由 home.js 按（1-清晰度）*30px 内联注入，未注入时 fallback 12px=默认 60%）；
    磁贴不再有卡片容器：圆角方块图标 + 名称直接浮在背景上（SunPanel 风格） */
 .nav-page {
     position: relative;
@@ -1049,25 +1055,26 @@ code {
 .nav-page::before {
     content: "";
     position: absolute;
-    inset: 0;
+    /* 外扩 2 倍模糊半径 + 2px：模糊后元素边缘会向内渗出半透明，外扩后可视区边缘才不会露底 */
+    inset: calc(var(--nav-blur, 12px) * -2 - 2px);
     z-index: -1;
     background-image: var(--nav-bg, none);
     background-size: cover;
     background-position: center;
+    filter: blur(var(--nav-blur, 12px));
 }
 
-/* 有背景图时叠一层暗化遮罩：白色名称在任何亮色壁纸上都保持可读；浓度可由用户配置
-   （home.js 按背景设置经 --nav-mask 内联注入 0~1），未配置时跟随主题默认：浅 .16 / 深 .38 */
+/* 有背景图时固定叠一层轻微暗化：白色名称在任何亮色壁纸上都保持可读（属可读性保底，不再随滑杆变化） */
 .nav-page.has-bg::before {
     background-image:
-        linear-gradient(rgba(8, 12, 18, var(--nav-mask, .16)), rgba(8, 12, 18, var(--nav-mask, .16))),
+        linear-gradient(rgba(8, 12, 18, .16), rgba(8, 12, 18, .16)),
         var(--nav-bg);
 }
 
-/* 深色主题壁纸模式：磁贴变深玻璃整体沉浸，遮罩同步加深保证白字与深磁贴的可读性 */
+/* 深色主题壁纸模式：磁贴变深玻璃整体沉浸，暗化同步加深保证白字与深磁贴的可读性 */
 html[data-theme="dark"] .nav-page.has-bg::before {
     background-image:
-        linear-gradient(rgba(8, 12, 18, var(--nav-mask, .38)), rgba(8, 12, 18, var(--nav-mask, .38))),
+        linear-gradient(rgba(8, 12, 18, .38), rgba(8, 12, 18, .38)),
         var(--nav-bg);
 }
 

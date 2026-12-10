@@ -58,19 +58,19 @@ func TestBgColorRe(t *testing.T) {
 	}
 }
 
-func TestNormalizeBgMask(t *testing.T) {
-	if v, err := normalizeBgMask(" 0.3 "); err != nil || v != "0.30" {
+func TestNormalizeBgClarity(t *testing.T) {
+	if v, err := normalizeBgClarity(" 0.3 "); err != nil || v != "0.30" {
 		t.Errorf("0.3 应归一化为 0.30，got %q err %v", v, err)
 	}
-	if v, err := normalizeBgMask("1"); err != nil || v != "1.00" {
+	if v, err := normalizeBgClarity("1"); err != nil || v != "1.00" {
 		t.Errorf("1 应归一化为 1.00，got %q err %v", v, err)
 	}
-	if v, err := normalizeBgMask(""); err != nil || v != "" {
-		t.Errorf("空串应表示跟随主题默认，got %q err %v", v, err)
+	if v, err := normalizeBgClarity(""); err != nil || v != "" {
+		t.Errorf("空串应表示默认 60%%，got %q err %v", v, err)
 	}
 	for _, s := range []string{"1.2", "-0.1", "abc"} {
-		if _, err := normalizeBgMask(s); err == nil {
-			t.Errorf("非法遮罩浓度应报错: %q", s)
+		if _, err := normalizeBgClarity(s); err == nil {
+			t.Errorf("非法清晰度应报错: %q", s)
 		}
 	}
 }

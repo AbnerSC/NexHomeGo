@@ -19,7 +19,7 @@ import (
 const (
 	keyLanProbeURL = "nav.lan_probe_url"
 	keyBGURL       = "nav.bg_url"
-	keyBGMask      = "nav.bg_mask"
+	keyBGClarity   = "nav.bg_clarity"
 )
 
 // 本地图片文件名白名单：字母/数字/中文/._- + 小写图片扩展名（与 Java IMG_NAME 逐字节一致，不含路径分隔符以防穿越）。
@@ -67,12 +67,12 @@ func RegisterRoutes() {
 		return nil
 	})
 
-	// 内网探测链接 + 背景图/遮罩浓度配置
+	// 内网探测链接 + 背景图/清晰度（磨砂模糊度）配置
 	web.Route("GET", "/api/nav/settings", func(c *web.Ctx) error {
 		probe, _ := core.GetConfig(keyLanProbeURL)
 		bg, _ := core.GetConfig(keyBGURL)
-		mask, _ := core.GetConfig(keyBGMask)
-		c.Ok(core.NewRow().Set("lanProbeUrl", probe).Set("bgUrl", bg).Set("bgMask", mask))
+		clarity, _ := core.GetConfig(keyBGClarity)
+		c.Ok(core.NewRow().Set("lanProbeUrl", probe).Set("bgUrl", bg).Set("bgClarity", clarity))
 		return nil
 	})
 	web.Route("PUT", "/api/nav/settings", func(c *web.Ctx) error {
@@ -105,18 +105,18 @@ func RegisterRoutes() {
 				core.LogInfo(core.LogNav, "导航背景图已设置: "+bg)
 			}
 		}
-		if _, has := b["bgMask"]; has {
-			mask, err := normalizeBgMask(core.BodyStr(b, "bgMask"))
+		if _, has := b["bgClarity"]; has {
+			clarity, err := normalizeBgClarity(core.BodyStr(b, "bgClarity"))
 			if err != nil {
 				return err
 			}
-			if err := core.SetConfig(keyBGMask, mask); err != nil {
+			if err := core.SetConfig(keyBGClarity, clarity); err != nil {
 				return err
 			}
-			if mask == "" {
-				core.LogInfo(core.LogNav, "背景遮罩浓度已恢复主题默认")
+			if clarity == "" {
+				core.LogInfo(core.LogNav, "背景清晰度已恢复默认")
 			} else {
-				core.LogInfo(core.LogNav, "背景遮罩浓度已设置: "+mask)
+				core.LogInfo(core.LogNav, "背景清晰度已设置: "+clarity)
 			}
 		}
 		c.Ok("已保存")
@@ -357,15 +357,16 @@ func validate(b map[string]interface{}) error {
 	return nil
 }
 
-// normalizeBgMask 归一化背景遮罩浓度：0~1 数值保留两位小数；空串=跟随主题默认（浅 .16 / 深 .38）。
-func normalizeBgMask(s string) (string, error) {
+// normalizeBgClarity 归一化背景清晰度：0~1 数值保留两位小数（1=壁纸原样，0=最强磨砂）；
+// 空串=默认 60%（轻度磨砂，对应模糊 12px）。
+func normalizeBgClarity(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return "", nil
 	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || v < 0 || v > 1 {
-		return "", core.NewBadRequest("背景遮罩浓度需为 0~1 之间的数值")
+		return "", core.NewBadRequest("背景清晰度需为 0~1 之间的数值")
 	}
 	return strconv.FormatFloat(v, 'f', 2, 64), nil
 }
