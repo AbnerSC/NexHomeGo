@@ -203,7 +203,7 @@ function tileHtml(t, meta) {
     if (!t.it.icon_url) shapeCls = transparent ? 'is-emoji is-transparent' : 'is-emoji';            // 无图标：emoji + 主色淡底
     else if (transparent) shapeCls = (meta ? meta.shape : 'is-auto') + ' is-transparent';          // 透明底板：按图标原始形状展示
     else shapeCls = 'is-tiled';                                                                    // 统一圆角底板（默认白 / 自定义色）
-    const accent = meta ? meta.accent : '0,113,227';
+    const accent = meta ? meta.accent : '0,102,204';
     const bgVar = /^#/.test(bgc) ? `;--tile-bg:${esc(bgc)}` : '';
     const icon = t.it.icon_url
         ? `<img src="${esc(iconSrc(t.it.icon_url))}" onerror="this.replaceWith(document.createTextNode('🌍'))">`

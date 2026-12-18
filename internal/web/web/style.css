@@ -2,7 +2,7 @@
    设计语言：柔和极光底色（页面光斑作折射源）+ 半透明玻璃卡片（backdrop-filter 背景折射）
    + 顶部受光高光 / 底部厚边暗影（inset 边缘光）+ 连续大圆角 + 轻悬浮投影；
    玻璃只上「浮层与容器」（侧栏/顶栏/面板/模态/Toast/磁贴），表格与表单等内容层保持高可读；
-   颜色只留一颗品牌蓝（#0071e3）做实底与线条，状态用 Apple system 鲜亮语义色（绿/红/橙/青）。
+   颜色只留一颗品牌蓝（#0066cc）做实底与线条，状态用 Apple system 鲜亮语义色（绿/红/橙/青）。
    玻璃三要素：半透明底（--panel 系 rgba）+ 背景折射（--glass-filter）+ 边缘光（--glass-hi 顶亮 / --glass-lo 底暗），
    双层降级：不支持 backdrop-filter 或系统开启「减少透明度」（prefers-reduced-transparency）时回退实底。
    用色约定：实色 token（--accent/--green/--red/--orange/--cyan）只上底色、描边、指示条、图表线；
@@ -11,6 +11,12 @@
 :root {
     /* 深色渲染原生控件（下拉箭头、数字步进器、复选框等），与主题底色一致 */
     color-scheme: dark;
+
+    /* 字体：优先 Apple SF Pro（Apple 设备原生生效），非 Apple 平台经 system-ui 回退系统字体，
+       再依次回退 Segoe UI / 苹方 / 雅黑；≥19px 的标题与大数字用 Display 字族并收紧字距（Apple tight），
+       正文、控件与 20px 以下标题用 Text 字族 */
+    --font-display: "SF Pro Display", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-text: "SF Pro Text", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
 
     /* 底色与层次：面板改为半透明「玻璃底」，叠在极光光斑上形成折射感；
        中性色延续蓝灰族（与品牌蓝同色相），半透明合成后的明度与原实底方案持平，对比度不降 */
@@ -26,14 +32,14 @@
     --text: #e9eef5;
     --muted: #9aaaba;
     
-    /* 强调色：Apple 品牌蓝。实底（按钮/开关/指示条/图表主线）统一用 --accent，
-       文字一律用更亮的 --link；两者分开是因为亮蓝当文字色在深底上对比度会不足 */
-    --accent: #0071e3;
+    /* 强调色：Apple Action Blue（#0066cc，全站唯一强调色）。实底（按钮/开关/指示条/图表主线）
+       统一用 --accent，文字一律用更亮的 --link；两者分开是因为实底蓝当文字色在深底上对比度会不足 */
+    --accent: #0066cc;
     --accent-soft: rgba(10, 132, 255, .14);   /* 淡蓝底：当前步骤 / 已勾选行 / 选中菜单（.18 会让选中菜单蓝字跌到 4.49:1） */
     --accent-bd: rgba(41, 151, 255, .55);     /* 蓝描边 */
     --ring: rgba(41, 151, 255, .5);           /* 聚焦 2px 外环 */
     --primary: var(--accent);
-    --primary-dark: #0060c0;
+    --primary-dark: #0055b3;
     --primary-fg: #ffffff;
     --link: #2997ff;         /* 链接文字色：Apple 深色模式蓝 */
     
@@ -101,7 +107,7 @@
     
     /* 导航磁贴每卡主色（r,g,b）：由 home.js 按图标主色分析结果内联覆盖。
        现仅用于图标底托着色与悬停描边，不再参与渐变/发光；取不到主色时兜底为品牌蓝 */
-    --tile-accent: 0, 113, 227;
+    --tile-accent: 0, 102, 204;
 
     /* 导航磁贴默认底板与阴影：深色为深玻璃底 + 顶部内高光（与液态玻璃卡片统一），
        未设置 bg_color 时生效，跟随主题切换；用户自定义色经 --tile-bg 内联覆盖优先 */
@@ -114,13 +120,22 @@
 html, body { height: 100%; }
 
 body {
-    font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: var(--font-text);
     background: var(--bg);
     color: var(--text);
     font-size: 14px;
     position: relative;
     overflow: hidden;
 }
+
+/* 标题与大数字：≥19px 用 Display 字族 + 负字距（Apple tight 标题节奏）；20px 以下一律 Text 字族。
+   负字距只用于 14px 以上标题：17px 紧一档（-0.02em），14~16px 轻收紧（-0.01em），12px 及以下不收紧 */
+.login-card h1, .dash-stat .v, .dash-speed-tile .v {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
+}
+.topbar h2, .confirm-title { letter-spacing: -0.02em; }
+.brand, .modal-head, .panel-title, .dash-panel-title { letter-spacing: -0.01em; }
 
 /* 极光光斑层：液态玻璃的「折射源」。固定定位不随滚动，radial-gradient 柔和色斑，
    backdrop-filter 模糊时把光斑一并折射，玻璃卡片因此有色温渐变而非一片死灰 */
@@ -200,7 +215,7 @@ body::before {
 }
 
 .login-logo { font-size: 44px; }
-.login-card h1 { font-size: 22px; font-weight: 700; margin: 10px 0 4px; color: var(--text); }
+.login-card h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.015em; margin: 10px 0 4px; color: var(--text); }
 .login-card form { margin-top: 24px; }
 .login-card input {
     width: 100%;
@@ -240,7 +255,7 @@ body::before {
 .brand {
     padding: 16px;
     font-size: 16px;
-    font-weight: 700;
+    font-weight: 600;
     border-bottom: 1px solid var(--border);
     color: var(--text);
     display: flex;
@@ -296,17 +311,23 @@ body::before {
     margin-bottom: 4px;
     user-select: none;
     border: 1px solid transparent;
+    transition: background-color .16s ease, color .16s ease;
 }
 
 /* 导航图标定宽居中：平板图标栏裁掉文字后，各图标纵向对齐成一条线 */
 .nav-ico { width: 20px; flex-shrink: 0; text-align: center; font-size: 15px; line-height: 1.35; }
 .nav-label { overflow: hidden; text-overflow: ellipsis; }
 
-.nav-item:hover { background: var(--hover); }
+/* 菜单项是 <a>（承载 hash 路由），全局 a:visited / a:hover 的链接蓝特异性高于单个类名，
+   必须显式声明各状态颜色，否则点击过的菜单文字会变蓝 */
+.nav-item:visited { color: var(--text); }
+.nav-item:hover { background: var(--hover); color: var(--text); }
 
 /* 选中态：淡蓝底 + 品牌蓝文字 + 左侧指示条（不用整块实蓝，画面更轻更年轻，
-   且 --link 在 --accent-soft 合成底上仍达 AA） */
-.nav-item.active {
+   且 --link 在 --accent-soft 合成底上仍达 AA）；含 :visited / :hover 保持选中蓝不掉色 */
+.nav-item.active,
+.nav-item.active:visited,
+.nav-item.active:hover {
     background: var(--accent-soft);
     color: var(--link);
     font-weight: 600;
@@ -327,7 +348,7 @@ body::before {
     gap: 16px;
 }
 
-.topbar h2 { font-size: 18px; font-weight: 700; color: var(--text); }
+.topbar h2 { font-size: 17px; font-weight: 600; color: var(--text); }
 
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
 
@@ -353,7 +374,7 @@ body::before {
 
 .metric-icon { font-size: 15px; line-height: 1; }
 .metric-name { color: var(--muted); }
-.metric-value { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+.metric-value { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text); }
 .metric-sub { color: var(--muted); }
 
 /* 迷你进度条：实色填充，宽度随刷新直接变化（无补间动画） */
@@ -394,13 +415,14 @@ body::before {
     font-family: inherit;
     overflow: hidden;
     box-shadow: inset 0 1px 0 var(--glass-hi);   /* 顶部受光：胶囊有玻璃厚度 */
+    transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .12s ease;
 }
 
-/* 悬停只做底色/描边变化：不位移、不扫光、不发光。
+/* 悬停只做底色/描边变化：不位移、不扫光、不发光；按下微缩到 0.96（Apple 按压微交互，仅 transform 不触发重排）。
    所有 hover 规则限定 :not(:disabled)，与下面的禁用态互斥，
    否则禁用主按钮悬停时会落到「浅底 + --primary-fg 白字」这种看不见的组合 */
 .btn:hover:not(:disabled) { background: var(--hover); border-color: var(--muted); }
-.btn:active:not(:disabled) { background: var(--bar-track); }
+.btn:active:not(:disabled) { background: var(--bar-track); transform: scale(.96); }
 
 .btn.primary {
     background: var(--primary);
@@ -408,7 +430,7 @@ body::before {
     color: var(--primary-fg);
     font-weight: 600;
     /* iOS tint 按钮：顶部内高光 + 同色系柔光投影，像从玻璃上抬起一颗 */
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 4px 14px rgba(0, 113, 227, .30);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 4px 14px rgba(0, 102, 204, .28);
 }
 .btn.primary:hover:not(:disabled) { background: var(--primary-dark); border-color: var(--primary-dark); color: var(--primary-fg); }
 
@@ -419,9 +441,12 @@ body::before {
 .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .btn.small { padding: 4px 12px; font-size: 12px; border-radius: var(--radius-pill); }
-/* 链接式按钮（如顶栏按钮）：抑制全局 a / a:hover 的下划线，保持与 button 按钮同形 */
-a.btn, a.btn:visited { text-decoration: none; }
-a.btn:hover { text-decoration: none; }
+/* 链接式按钮（顶栏 GitHub、证书下载等）：压过全局 a / a:visited / a:hover 的链接蓝与下划线，保持与 button 按钮同形；
+   文字色仅作用于无色修饰的链接按钮，避免 :visited 反超 .btn.primary / .danger / .success / .ghost 的专用文字色 */
+a.btn, a.btn:visited, a.btn:hover { text-decoration: none; }
+a.btn:not(.primary):not(.danger):not(.success):not(.ghost),
+a.btn:not(.primary):not(.danger):not(.success):not(.ghost):visited,
+a.btn:not(.primary):not(.danger):not(.success):not(.ghost):hover { color: var(--text); }
 .btn.block { width: 100%; justify-content: center; padding: 12px; }
 /* 禁用态接管全部外观（含文字色），必须排在各 hover 规则之后才能压住 */
 .btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -444,6 +469,7 @@ a.btn:hover { text-decoration: none; }
     background: transparent;
     color: var(--muted);
     cursor: pointer;
+    transition: background-color .16s ease, color .16s ease;
 }
 
 .seg-btn + .seg-btn { border-left: 1px solid var(--border); }
@@ -457,8 +483,8 @@ a.btn:hover { text-decoration: none; }
     background: var(--panel);
     border: 1px solid var(--glass-edge);
     border-radius: var(--radius);
-    padding: 18px;
-    margin-bottom: 18px;
+    padding: 20px;
+    margin-bottom: 16px;
     overflow: hidden;
     box-shadow:
         inset 0 1px 0 var(--glass-hi),
@@ -594,6 +620,7 @@ tr:hover td { background: var(--hover); }
     border: 1px solid var(--border-strong);
     border-radius: 999px;
     cursor: pointer;
+    transition: background-color .18s ease, border-color .18s ease;
 }
 .switch .slider:before {
     content: "";
@@ -602,6 +629,7 @@ tr:hover td { background: var(--hover); }
     left: 2px; top: 2px;
     background: var(--muted);
     border-radius: 50%;
+    transition: transform .2s cubic-bezier(.32, .72, 0, 1), background-color .18s ease;
 }
 .switch input:checked + .slider { background: var(--primary); border-color: var(--primary); }
 .switch input:checked + .slider:before { transform: translateX(18px); background: var(--primary-fg); }
@@ -737,6 +765,7 @@ code {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    transition: background-color .12s ease, color .12s ease;
 }
 .select-opt:hover, .select-opt.hl { background: var(--hover); }
 /* 选中项：淡蓝底 + 链接蓝文字，与导航选中态同一语言；悬停/高亮不抢选中底色 */
@@ -764,7 +793,7 @@ code {
 }
 .field.form-section > label {
     display: flex; align-items: center; gap: 8px;
-    font-size: 13px; font-weight: 700; color: var(--text); margin-bottom: 0;
+    font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 0;
 }
 .field.form-section .sec-opt {
     font-size: 11px; font-weight: 500; color: var(--muted);
@@ -779,7 +808,7 @@ code {
 .ph-ref > summary::-webkit-details-marker { display: none; }
 .ph-ref > summary::before { content: "▸"; color: var(--muted); font-size: 11px; }
 .ph-ref[open] > summary::before { content: "▾"; }
-.ph-ref > summary b { color: var(--text); font-weight: 700; }
+.ph-ref > summary b { color: var(--text); font-weight: 600; }
 .ph-ref-body { padding: 2px 12px 12px; }
 
 /* ---------- STUN 任务表单：勾选列表（ESA 解析记录 / 回源规则 / 通知渠道共用） ----------
@@ -915,7 +944,7 @@ code {
 .modal-head {
     padding: 15px 20px;
     border-bottom: 1px solid var(--border);
-    font-weight: 700;
+    font-weight: 600;
     font-size: 15px;
     display: flex;
     justify-content: space-between;
@@ -977,7 +1006,7 @@ code {
 }
 .confirm-box.danger .confirm-icon { background: var(--err-bg); border-color: var(--err-bd); }
 
-.confirm-title { font-size: 17px; font-weight: 700; margin-bottom: 8px; color: var(--text); }
+.confirm-title { font-size: 17px; font-weight: 600; margin-bottom: 8px; color: var(--text); }
 
 .confirm-msg {
     color: var(--muted);
@@ -1159,16 +1188,18 @@ html[data-theme="dark"] .nav-page.has-bg::before {
 }
 .tile-icon.is-irregular img { object-fit: contain; padding: 13px; }
 
-/* 通用兜底（外链无 CORS 无法分析）：主色底板，任何图标都不破图 */
-.tile-icon.is-auto {
+/* 通用兜底（外链无 CORS 无法分析）：主色底板，任何图标都不破图；
+   带 .nav-page 前缀与「无背景图加描边」规则同特异性并靠后生效，描边跟随主色 */
+.nav-page .tile-icon.is-auto {
     background: rgba(var(--tile-accent), .18);
     border: 1px solid rgba(var(--tile-accent), .45);
     border-radius: 24%;
 }
 .tile-icon.is-auto img { object-fit: contain; padding: 12px; }
 
-/* 无图标（emoji）：同款主色底板 */
-.tile-icon.is-emoji {
+/* 无图标（emoji）：同款主色底板；
+   同样带 .nav-page 前缀，压过 .nav-page:not(.has-bg) .tile-icon 的默认描边 */
+.nav-page .tile-icon.is-emoji {
     background: rgba(var(--tile-accent), .18);
     border: 1px solid rgba(var(--tile-accent), .45);
     border-radius: 24%;
@@ -1230,6 +1261,7 @@ html[data-theme="dark"] .nav-page.has-bg::before {
     color: var(--text);
     cursor: pointer;
     white-space: nowrap;
+    transition: background-color .12s ease, color .12s ease;
 }
 .ctx-item:hover { background: var(--hover); }
 .ctx-item.danger { color: var(--err-fg); }
@@ -1400,7 +1432,7 @@ html[data-theme="light"] .bg-swatch.sw-default { background: linear-gradient(135
 .docker-stats .docker-stat:nth-child(5)::before { background: var(--orange); }
 .docker-stat:hover { border-color: var(--border-strong); background: var(--hover); }
 
-.docker-stat .v { font-size: 16px; font-weight: 700; word-break: break-all; color: var(--text); }
+.docker-stat .v { font-size: 16px; font-weight: 600; word-break: break-all; color: var(--text); }
 .docker-stat .l { font-size: 12px; color: var(--muted); margin-top: 4px; word-break: break-all; }
 
 .docker-mem-bar {
@@ -1434,7 +1466,7 @@ html[data-theme="light"] .bg-swatch.sw-default { background: linear-gradient(135
     margin: 4px 0;
 }
 
-.modal h4 { margin: 16px 0 6px; font-size: 13px; font-weight: 700; color: var(--text); }
+.modal h4 { margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: var(--text); }
 
 .docker-kv td { border-bottom: 1px dashed var(--border); padding: 6px 10px 6px 0; }
 
@@ -1483,8 +1515,11 @@ th.docker-sort:hover { color: var(--muted); }
     background: var(--border-strong);
 }
 .dash-stat:hover { border-color: var(--border-strong); background: var(--hover); }
+/* 可跳转指标卡（dashboard 以 <a href="#/页面"> 渲染，键盘可达、支持新标签打开）：
+   压过全局 a 的链接色与下划线，保持卡片自身文字配色 */
+a.dash-stat, a.dash-stat:visited, a.dash-stat:hover { color: var(--text); text-decoration: none; }
 .dash-stat-icon { font-size: 26px; line-height: 1; }
-.dash-stat .v { font-size: 20px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dash-stat .v { font-size: 22px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .dash-stat .l { font-size: 12px; color: var(--muted); margin-top: 4px; }
 /* 运行状态直接给语义实色指示条，无需发光也能一眼分青红皂白 */
 .dash-stat.ok::before { background: var(--green); }
@@ -1501,16 +1536,16 @@ th.docker-sort:hover { color: var(--muted); }
     margin-right: 8px;
     vertical-align: -1px;
 }
-.dash-panel-title { font-size: 14px; font-weight: 700; margin-bottom: 12px; color: var(--text); }
+.dash-panel-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; color: var(--text); }
 
 /* ---------- 总览：代理访问统计 ---------- */
 /* 三栏并排：每日折线图 / 网站 TOP10 / 地区 TOP10；窄屏自动堆叠 */
 .dash-visit-grid {
     display: grid;
     grid-template-columns: 1fr 1fr 1fr;
-    gap: 18px;
+    gap: 16px;
 }
-.dash-visit-sub { font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 10px; }
+.dash-visit-sub { font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 10px; }
 
 /* 每日折线图：列内纵向 flex，图表区 flex:1 填满栅格行高（行高由 TOP10 列表决定） */
 .dash-visit-col { display: flex; flex-direction: column; min-width: 0; }
@@ -1522,7 +1557,7 @@ th.docker-sort:hover { color: var(--muted); }
     width: 18px; height: 18px; flex-shrink: 0; border-radius: 4px;
     background: var(--panel-glass);
     border: 1px solid var(--border);
-    color: var(--muted); font-size: 11px; font-weight: 700;
+    color: var(--muted); font-size: 11px; font-weight: 600;
     display: inline-flex; align-items: center; justify-content: center;
 }
 /* 榜首：反转实底，不加彩色也能看出第一名 */
@@ -1550,7 +1585,7 @@ th.docker-sort:hover { color: var(--muted); }
     padding: 14px 16px;
     text-align: center;
 }
-.dash-speed-tile .v { font-size: 19px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.dash-speed-tile .v { font-size: 20px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .dash-speed-tile .l { font-size: 12px; color: var(--muted); margin-top: 5px; }
 /* 数值下方的附属小字（最低~最高区间、抖动样本数）：预留一行高度，避免测速中途内容出现时卡片跳动 */
 .dash-speed-tile .s { font-size: 11px; color: var(--muted); margin-top: 4px; min-height: 14px; font-variant-numeric: tabular-nums; }
@@ -1570,7 +1605,7 @@ th.docker-sort:hover { color: var(--muted); }
     white-space: nowrap;
 }
 /* 当前阶段：淡蓝底 + 蓝描边 + 加粗；已完成：绿色语义胶囊 */
-.st-prog-step.cur { color: var(--text); font-weight: 700; border-color: var(--accent-bd); background: var(--accent-soft); }
+.st-prog-step.cur { color: var(--text); font-weight: 600; border-color: var(--accent-bd); background: var(--accent-soft); }
 .st-prog-step.done { color: var(--ok-fg); border-color: var(--ok-bd); font-weight: 400; background: var(--ok-bg); }
 .st-prog-bar { flex: 1; min-width: 140px; height: 6px; border-radius: 3px; background: var(--bar-track); overflow: hidden; }
 .st-prog-bar i { display: block; height: 100%; border-radius: 3px; background: var(--chart-line); }
@@ -1589,7 +1624,7 @@ th.docker-sort:hover { color: var(--muted); }
     border-radius: var(--radius-sm);
     padding: 10px 12px 6px;
 }
-.tf-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 2px; }
+.tf-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
 .tf-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: currentColor; }
 .tf-peak { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--muted); }
 .tf-body { position: relative; }
@@ -1664,7 +1699,7 @@ th.docker-sort:hover { color: var(--muted); }
 
     /* 统计卡凑成两列：180px 下限在 360~430 屏上只能排一列，浪费纵向空间 */
     .dash-stat { flex: 1 1 150px; padding: 12px 12px 12px 16px; gap: 10px; }
-    .dash-stat .v { font-size: 17px; }
+    .dash-stat .v { font-size: 18px; }
     .docker-stats { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 
     .pager { flex-wrap: wrap; justify-content: flex-start; }
@@ -1751,14 +1786,8 @@ th.docker-sort:hover { color: var(--muted); }
     .select-menu, .ctx-menu { -webkit-backdrop-filter: blur(12px) saturate(140%); backdrop-filter: blur(12px) saturate(140%); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .sidebar { transition: none; }
-    .tile-icon { transition: none; }
-    .bg-swatch { transition: none; }
-}
-
 /* ============ 代理中心模块 ============ */
-.panel-title { font-weight: 700; margin-bottom: 12px; color: var(--text); }
+.panel-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; color: var(--text); }
 
 /* 行内表单（如代理中心服务设置）：开关组 + 内嵌标签输入胶囊 + 按钮混排一行 */
 .form-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
@@ -1801,10 +1830,10 @@ th.docker-sort:hover { color: var(--muted); }
 
 /* 站点编辑模态框的页签：下划线式，选中页签加粗 */
 .px-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
-.px-tab { background: none; border: none; color: var(--muted); padding: 8px 14px; cursor: pointer; font-size: 13px; font-family: inherit; border-bottom: 2px solid transparent; }
+.px-tab { background: none; border: none; color: var(--muted); padding: 8px 14px; cursor: pointer; font-size: 13px; font-family: inherit; border-bottom: 2px solid transparent; transition: color .16s ease, border-color .16s ease; }
 .px-tab:hover { color: var(--text); }
 /* 选中页签：文字用可读的链接蓝（不用 --accent 实色当文字），下划线用实色蓝 */
-.px-tab.active { color: var(--link); font-weight: 700; border-bottom-color: var(--accent); }
+.px-tab.active { color: var(--link); font-weight: 600; border-bottom-color: var(--accent); }
 .px-pane { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
 .px-pane.hidden { display: none; }
 .px-pane .full { grid-column: 1 / -1; }
@@ -1837,7 +1866,7 @@ html[data-theme="light"] {
     --bg-2: rgba(255, 255, 255, .5);
     --panel: rgba(255, 255, 255, .66);
     --panel-glass: rgba(255, 255, 255, .6);
-    --hover: rgba(0, 113, 227, .08);
+    --hover: rgba(0, 102, 204, .08);
     --input-bg: rgba(255, 255, 255, .78);
     --border: rgba(28, 50, 80, .12);
     --border-strong: rgba(28, 50, 80, .22);
@@ -1845,13 +1874,13 @@ html[data-theme="light"] {
     --muted: #5b6b7d;
     --th-bg: #f7f9fc;
 
-    /* 强调色：Apple “购买”按钮那颗蓝（#0071e3 + 白字 = 4.69:1，达 AA） */
-    --accent: #0071e3;
-    --accent-soft: rgba(0, 113, 227, .1);
-    --accent-bd: rgba(0, 113, 227, .45);
-    --ring: rgba(0, 113, 227, .3);
+    /* 强调色：Apple Action Blue（#0066cc + 白字 = 5.57:1，达 AA）；聚焦外环仍用 Focus Blue #0071e3 */
+    --accent: #0066cc;
+    --accent-soft: rgba(0, 102, 204, .1);
+    --accent-bd: rgba(0, 102, 204, .45);
+    --ring: rgba(0, 113, 227, .35);
     --primary: var(--accent);
-    --primary-dark: #0060c0;
+    --primary-dark: #0055b3;
     --primary-fg: #ffffff;
     --link: #0066cc;
 
@@ -1893,7 +1922,7 @@ html[data-theme="light"] {
     --glass-hi: rgba(255, 255, 255, .95);
     --glass-lo: rgba(28, 50, 80, .10);
     --glass-drop: rgba(28, 50, 80, .16);
-    --blob-1: rgba(0, 113, 227, .14);
+    --blob-1: rgba(0, 102, 204, .14);
     --blob-2: rgba(94, 92, 230, .12);
     --blob-3: rgba(255, 149, 0, .10);
 
@@ -1902,10 +1931,10 @@ html[data-theme="light"] {
 
     /* 图表 / 进度条 */
     --bar-track: rgba(28, 50, 80, .12);
-    --chart-line: #0071e3;
+    --chart-line: #0066cc;
 
     /* 磁贴主色兜底（图标分析不出主色时用品牌蓝） */
-    --tile-accent: 0, 113, 227;
+    --tile-accent: 0, 102, 204;
 
     /* 磁贴默认底板与阴影：浅色为白底 + 轻投影（SunPanel 白磁贴），未设 bg_color 时生效 */
     --tile-default-bg: rgba(255, 255, 255, .92);
@@ -1963,4 +1992,16 @@ html[data-theme="light"] .confirm-mask { background: rgba(28, 50, 80, .28); }
         --border-strong: #b6c5d6;
         --tile-default-bg: #ffffff;
     }
+}
+
+/* ============ 减少动态效果 ============
+   置于样式表末尾：同特异性下后定义者生效，确保能覆盖前面所有组件过渡
+   （包括其后定义的 .px-tab 等），避免被后续规则反超 */
+@media (prefers-reduced-motion: reduce) {
+    .sidebar { transition: none; }
+    .tile-icon { transition: none; }
+    .bg-swatch { transition: none; }
+    .btn, .nav-item, .seg-btn, .px-tab, .select-opt, .ctx-item,
+    .switch .slider, .switch .slider:before { transition: none; }
+    .btn:active:not(:disabled) { transform: none; }
 }

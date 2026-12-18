@@ -45,7 +45,7 @@ async function renderCert() {
         托管在 ESA 需在凭证配置中选择站点），否则手动添加 TXT 记录。
       </div>
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">服务商凭证设置</h3>
+        <h3 class="panel-title">服务商凭证设置</h3>
         <form id="certSettingForm" class="form-grid">
           <div class="field"><label>联系邮箱（可选）</label><input name="email" type="email" value="${esc(s.email || '')}"></div>
           <div class="field"><label>ZeroSSL EAB KID</label><input name="zerossl_eab_kid" value="${esc(s.zerossl_eab_kid || '')}"></div>

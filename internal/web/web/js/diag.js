@@ -146,7 +146,7 @@ function diagLive(s, rt) {
         : diagBar('内存占用', rss, rss, fmtDiagMB(s.rss) + (s.rss < 0 ? '（非 Linux 不可读）' : '（进程总占用）'), '', true);
     return `
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">当前实时内存</h3>
+        <h3 class="panel-title">当前实时内存</h3>
         <div class="table-scroll"><table style="min-width:560px">
           ${memRow}
           <tr><th>Go 运行时</th><td class="diag-val">堆 ${fmtDiagMB(s.heap)} / 已申请 ${fmtDiagMB(s.heapSys)} · 栈 ${fmtDiagMB(s.stack)} · Sys ${fmtDiagMB(s.sys)} · ${(s.heapObj || 0).toLocaleString()} 个对象</td></tr>
@@ -173,7 +173,7 @@ async function loadDiag() {
     body.innerHTML = `
       ${diagLive(s, rt)}
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">内存时间线（最近 24 小时）</h3>
+        <h3 class="panel-title">内存时间线（最近 24 小时）</h3>
         ${chart}
       </div>`;
     if (hist.length >= 2) bindDiagChart();

@@ -272,12 +272,15 @@ async function renderDashboard() {
     const sys = d.system || {}, ddns = d.ddns || {}, stun = d.stun || {}, cert = d.cert || {};
     const mon = d.monitor || {}, docker = d.docker || {}, proxy = d.proxy || {}, visits = d.visits || {};
 
-    // 顶部关键指标卡：健康项绿色、告警项红色/橙色
-    const card = (icon, val, label, tone, onclick) => `
-      <div class="dash-stat${tone ? ' ' + tone : ''}"${onclick ? ` onclick="setPage('${onclick}')" style="cursor:pointer"` : ''}>
+    // 顶部关键指标卡：健康项绿色、告警项红色/橙色；
+    // 可跳转的卡片渲染为 <a href="#/页面">（键盘 Tab 可达、支持新标签打开），无目标页的（运行时长）保持 div
+    const card = (icon, val, label, tone, page) => {
+      const cls = `dash-stat${tone ? ' ' + tone : ''}`;
+      const inner = `
         <div class="dash-stat-icon">${icon}</div>
-        <div class="dash-stat-body"><div class="v">${val}</div><div class="l">${label}</div></div>
-      </div>`;
+        <div class="dash-stat-body"><div class="v">${val}</div><div class="l">${label}</div></div>`;
+      return page ? `<a class="${cls}" href="#/${page}">${inner}</a>` : `<div class="${cls}">${inner}</div>`;
+    };
 
     const monDown = mon.down || 0, ddnsFail = ddns.failed || 0, stunFail = stun.failed || 0, certSoon = cert.expiringSoon || 0;
     let stats = '<div class="dash-stats">';

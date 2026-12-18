@@ -468,6 +468,8 @@ function showLogin() {
     $('#loginView').classList.remove('hidden');
     closeNavDrawer();
     stopSysMetrics();
+    // 隐藏容器上的 autofocus 不可靠，登录框显现后显式聚焦密码输入框（可直接输入）
+    $('#loginPwd').focus();
 }
 
 async function enterApp() {

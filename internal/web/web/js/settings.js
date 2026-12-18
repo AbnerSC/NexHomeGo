@@ -41,7 +41,7 @@ async function renderSettings() {
       </tr>`).join('');
     $('#pageBody').innerHTML = `
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">系统信息</h3>
+        <h3 class="panel-title">系统信息</h3>
         <table>
           <tr><th style="width:120px">版本</th><td>${esc(info.version || '')}</td></tr>
           <tr><th>Go 运行时</th><td>${esc(info.runtimeVersion || '')}</td></tr>
@@ -52,7 +52,7 @@ async function renderSettings() {
         </table>
       </div>
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">访问与安全设置</h3>
+        <h3 class="panel-title">访问与安全设置</h3>
         ${ws.lastError ? `<div class="tip" style="color:var(--err-fg);margin-bottom:10px">⚠️ ${esc(ws.lastError)}</div>` : ''}
         <div class="tip" style="margin-bottom:12px">端口 / HTTPS / 安全入口保存后，内置 Web 服务将<b>自动重启</b>并应用新配置
           （绑定失败自动回滚，此处配置优先于 nexhome.properties）；重启后需重新登录。
@@ -94,7 +94,7 @@ async function renderSettings() {
         </form>
       </div>
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">接口访问令牌</h3>
+        <h3 class="panel-title">接口访问令牌</h3>
         <div class="tip" style="margin-bottom:12px">在请求头中携带 <b>Access-Token: &lt;令牌&gt;</b> 即可调用全部接口，
           权限等同于<b>已登录用户</b>（不参与单点登录与 24 小时会话过期），适合其他系统/脚本（如邮件服务器定时拉取证书）长期调用。
           令牌强度要求较高：最短 ${at.minLength || 32} 位；探测入口连续校验失败将临时锁定 15 分钟
@@ -118,7 +118,7 @@ async function renderSettings() {
         </form>
       </div>
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">服务商凭证配置</h3>
+        <h3 class="panel-title">服务商凭证配置</h3>
         <div class="tip" style="margin-bottom:12px">集中维护云服务商 AccessKey：<b>DDNS 同步</b>与
           <b>SSL 证书 DNS01 自动验证</b>在表单中直接下拉选择引用，无需每次重复输入；
           修改配置后所有引用它的任务自动生效。</div>
@@ -130,7 +130,7 @@ async function renderSettings() {
         </table></div>
       </div>
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">修改登录密码</h3>
+        <h3 class="panel-title">修改登录密码</h3>
         <form id="pwdForm" class="form-grid">
           <div class="field"><label>原密码 <b>*</b></label><input name="old_password" type="password" required autocomplete="current-password"></div>
           <div class="field"><label>新密码 <b>*</b>（至少12位）</label><input name="new_password" type="password" required minlength="12" autocomplete="new-password"></div>
@@ -139,7 +139,7 @@ async function renderSettings() {
         </form>
       </div>
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">登录安全设置</h3>
+        <h3 class="panel-title">登录安全设置</h3>
         <div class="tip" style="margin-bottom:12px">连续登录失败达到最大次数后，该来源 IP 将被临时锁定指定时长；成功登录后计数清零。
           失败计数为进程内存态，重启后归零。会话按平台隔离（<b>pc</b> / <b>android</b>）：同一平台强制<b>单点登录</b>，
           新登录会注销该平台之前的会话；两个平台互不影响、可同时在线。</div>
@@ -154,7 +154,7 @@ async function renderSettings() {
         </form>
       </div>
       <div class="panel">
-        <h3 style="font-size:14px;margin-bottom:12px">配置备份</h3>
+        <h3 class="panel-title">配置备份</h3>
         <div class="tip" style="margin-bottom:12px">导出当前数据库（所有任务与配置）的一致性快照文件，用于离线备份与迁移；本期仅提供下载导出，不提供导入恢复。</div>
         <button class="btn primary" onclick="downloadBackup()">⬇ 下载配置备份</button>
       </div>`;
