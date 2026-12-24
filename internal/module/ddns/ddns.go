@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"strconv"
 	"strings"
 	"sync"
@@ -48,7 +49,7 @@ func RegisterRoutes() {
 		return nil
 	})
 	web.Route("GET", "/api/ddns/public-ip", func(c *web.Ctx) error {
-		ip, err := publicIP()
+		ip, err := publicIP(isIPv6Record(c.Query("type")))
 		if err != nil {
 			return err
 		}
@@ -59,7 +60,7 @@ func RegisterRoutes() {
 	})
 	web.Route("POST", "/api/ddns/preview-ip", func(c *web.Ctx) error {
 		b := c.Body()
-		ip, err := resolveFields(core.BodyStr(b, "ip_mode"), core.BodyStr(b, "manual_ip"), core.BodyStr(b, "local_nic"))
+		ip, err := resolveFields(core.BodyStr(b, "ip_mode"), core.BodyStr(b, "manual_ip"), core.BodyStr(b, "local_nic"), core.BodyStr(b, "type"))
 		if err != nil {
 			return err
 		}
@@ -419,7 +420,7 @@ func doSync(taskID int64) error {
 		return err
 	}
 	onlineIp, has := recordValue(task, online)
-	if has && onlineIp == ip {
+	if has && sameIP(onlineIp, ip) {
 		_ = markStatus(taskID, ip, true, "SUCCESS(无变化)")
 		core.LogInfo(core.LogDdns, "任务["+rowStr(task, "name")+"] IP 无变化: "+ip+"，跳过更新")
 		return nil
@@ -431,6 +432,16 @@ func doSync(taskID int64) error {
 	_ = markStatus(taskID, ip, true, "SUCCESS")
 	core.LogInfo(core.LogDdns, "任务["+rowStr(task, "name")+"] 已同步 "+fullDomain+" -> "+ip)
 	return nil
+}
+
+// sameIP 判定两个 IP 文本是否指向同一地址：能解析时按地址比较
+// （避免 IPv6 不同写法如 2408:8207::1 与 2408:8207:0:0::1 被误判为变化反复更新）。
+func sameIP(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if pa, pb := net.ParseIP(a), net.ParseIP(b); pa != nil && pb != nil {
+		return pa.Equal(pb)
+	}
+	return a == b
 }
 
 // writeRecord 将解析写入线上：存在则更新，不存在则新增；查询未匹配但缓存过 RecordId 时按 id 兜底更新。

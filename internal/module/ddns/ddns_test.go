@@ -2,6 +2,7 @@ package ddns
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -170,22 +171,73 @@ func copyMap(m map[string]interface{}) map[string]interface{} {
 // ==================== IP 解析 ====================
 
 func TestResolveFields(t *testing.T) {
-	ip, err := resolveFields("MANUAL", "9.9.9.9", "")
+	ip, err := resolveFields("MANUAL", "9.9.9.9", "", "A")
 	if err != nil || ip != "9.9.9.9" {
 		t.Errorf("MANUAL got %q %v", ip, err)
 	}
-	_, err = resolveFields("MANUAL", "  ", "")
+	_, err = resolveFields("MANUAL", "  ", "", "A")
 	if err == nil || err.Error() != "手动模式未填写 IP 地址" {
 		t.Errorf("MANUAL 空应报错: %v", err)
 	}
-	_, err = resolveFields("LOCAL", "", "no-such-nic-xyz")
+	_, err = resolveFields("LOCAL", "", "no-such-nic-xyz", "A")
 	if err == nil || err.Error() != "网卡 no-such-nic-xyz 未找到可用 IPv4 地址" {
 		t.Errorf("LOCAL 指定网卡应报错: %v", err)
 	}
 	// MANUAL 值不 trim（对齐 Java yield 原值）
-	ip, _ = resolveFields("MANUAL", " 1.2.3.4 ", "")
+	ip, _ = resolveFields("MANUAL", " 1.2.3.4 ", "", "A")
 	if ip != " 1.2.3.4 " {
 		t.Errorf("MANUAL 应保留原值: %q", ip)
+	}
+}
+
+func TestResolveFieldsIPv6(t *testing.T) {
+	// AAAA + MANUAL：返回 IPv6 原值
+	ip, err := resolveFields("MANUAL", "2408:8207:1234::1", "", "AAAA")
+	if err != nil || ip != "2408:8207:1234::1" {
+		t.Fatalf("AAAA MANUAL got %q %v", ip, err)
+	}
+	// AAAA + MANUAL 填 IPv4：拒绝（避免把 IPv4 写进 AAAA 记录）
+	if _, err := resolveFields("MANUAL", "8.8.8.8", "", "AAAA"); err == nil ||
+		!strings.Contains(err.Error(), "AAAA 记录需要 IPv6 地址") {
+		t.Fatalf("AAAA 填 IPv4 应报错: %v", err)
+	}
+	// A + MANUAL 填 IPv6：拒绝
+	if _, err := resolveFields("MANUAL", "2408::1", "", "A"); err == nil ||
+		!strings.Contains(err.Error(), "A 记录需要 IPv4 地址") {
+		t.Fatalf("A 填 IPv6 应报错: %v", err)
+	}
+	// AAAA + LOCAL 指定不存在网卡：报 IPv6 文案
+	if _, err := resolveFields("LOCAL", "", "no-such-nic-xyz", "AAAA"); err == nil ||
+		err.Error() != "网卡 no-such-nic-xyz 未找到可用 IPv6 地址" {
+		t.Fatalf("AAAA LOCAL 报错文案不符: %v", err)
+	}
+}
+
+func TestPublicIPv6Fetch(t *testing.T) {
+	// 跳过无 IPv6 回环的环境
+	ln, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("无 IPv6 回环: %v", err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			_, _ = w.Write([]byte("not-an-ip"))
+			return
+		}
+		_, _ = w.Write([]byte(" 2408:8207::1 \n"))
+	}))
+	srv.Listener = ln
+	srv.Start()
+	t.Cleanup(srv.Close)
+
+	// 强制走 IPv6 客户端（tcp6 拨号）与 v6 接口列表
+	oldURLs := publicIPURLs6
+	defer func() { publicIPURLs6 = oldURLs }()
+	garbage := srv.URL + "/garbage"
+	publicIPURLs6 = []string{garbage, srv.URL}
+	ip, err := publicIP(true)
+	if err != nil || ip != "2408:8207::1" {
+		t.Fatalf("IPv6 获取失败: got %q err %v", ip, err)
 	}
 }
 
@@ -197,7 +249,7 @@ func TestPublicIpmultiURLAndFailure(t *testing.T) {
 	srvGarbage := newIPServer(t, "not-an-ip")
 	srvOK := newIPServer(t, " 1.2.3.4 \n")
 	publicIPURLs = []string{srvGarbage, srvOK}
-	ip, err := publicIP()
+	ip, err := publicIP(false)
 	if err != nil || ip != "1.2.3.4" {
 		t.Fatalf("应跳过不合格式接口: got %q err %v", ip, err)
 	}
@@ -205,7 +257,7 @@ func TestPublicIpmultiURLAndFailure(t *testing.T) {
 	// 全部非 200：静默失败（无 last 异常），文案不带冒号
 	srv404 := newStatusServer(t, 404)
 	publicIPURLs = []string{srv404}
-	_, err = publicIP()
+	_, err = publicIP(false)
 	if err == nil || err.Error() != "获取公网 IP 失败，请检查网络或改用手动/本地网卡模式" {
 		t.Fatalf("全失败文案不符: %v", err)
 	}
@@ -213,7 +265,7 @@ func TestPublicIpmultiURLAndFailure(t *testing.T) {
 	// 请求异常（服务器已关闭）：last 记录异常信息
 	srvDown := newClosedServer(t)
 	publicIPURLs = []string{srvDown}
-	if _, err := publicIP(); err == nil {
+	if _, err := publicIP(false); err == nil {
 		t.Fatal("连接被拒应失败")
 	}
 }
@@ -325,8 +377,8 @@ func TestSyncFlowESA(t *testing.T) {
 		t.Fatalf("ESA 更新分支不符: %q %q %d", rowStr(task, "record_id"), rowStr(task, "last_status"), f.updateCount)
 	}
 
-	// AAAA 任务遇 IPv4 记录不匹配 → 新增分支
-	if _, err := core.Update("UPDATE ddns_task SET type='AAAA', record_id=NULL WHERE id=?", id); err != nil {
+	// AAAA 任务遇 IPv4 记录不匹配 → 新增分支（AAAA 任务的手动 IP 需为 IPv6）
+	if _, err := core.Update("UPDATE ddns_task SET type='AAAA', manual_ip='2408:8207::1', record_id=NULL WHERE id=?", id); err != nil {
 		t.Fatal(err)
 	}
 	if err := doSync(id); err != nil {

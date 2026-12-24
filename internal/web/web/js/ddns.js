@@ -27,6 +27,7 @@ async function refreshDdnsRows() {
 async function renderDdns() {
     $('#pageBody').innerHTML = `
       <div class="tip">IP 来源支持三种模式：<b>公网接口</b>（自动获取出口 IP）/ <b>本地网卡</b> / <b>手动输入</b>。
+        记录类型为 <b>A</b> 时同步 IPv4，为 <b>AAAA</b> 时同步 IPv6（公网接口会自动选用 IPv6 查询接口）。
         阿里云 AccessKey 可在 <a href="#/settings">系统设置 → 服务商凭证配置</a> 中统一维护，表单中直接下拉选择；
         对接阿里云建议使用 RAM 子账号 AccessKey（仅授予 AliyunDNSFullAccess 或 ESA 解析权限）。</div>
       <div class="toolbar"><div class="spacer"></div><button class="btn primary" onclick="ddnsForm()">＋ 新增同步任务</button></div>
@@ -111,7 +112,7 @@ window.ddnsForm = async (id) => {
         <div class="field"><label>主域名 <b>*</b></label><input name="domain" required placeholder="example.com" value="${esc(t.domain || '')}"></div>
         <div class="field"><label>主机记录 <b>*</b></label><input name="rr" required placeholder="www 或 @" value="${esc(t.rr || '')}"></div>
         <div class="field"><label>记录类型</label>
-          <select name="type"><option ${t.type !== 'AAAA' ? 'selected' : ''}>A</option><option ${t.type === 'AAAA' ? 'selected' : ''}>AAAA</option></select></div>
+          <select name="type" onchange="ddnsTypeChanged()"><option ${t.type !== 'AAAA' ? 'selected' : ''}>A</option><option ${t.type === 'AAAA' ? 'selected' : ''}>AAAA</option></select></div>
         <div class="field"><label>TTL（秒）</label><input name="ttl" type="number" min="60" value="${t.ttl ?? 600}"></div>
         <div class="field"><label>IP 来源 <b>*</b></label>
           <select name="ip_mode" onchange="ddnsModeChanged(this.value)">
@@ -120,11 +121,11 @@ window.ddnsForm = async (id) => {
             <option value="MANUAL" ${t.ip_mode === 'MANUAL' ? 'selected' : ''}>手动输入</option>
           </select></div>
         <div class="field hidden" id="fNic"><label>网卡</label><select name="local_nic"><option value="">自动选择</option>${nicOpts}</select></div>
-        <div class="field hidden" id="fManualIp"><label>手动 IP <b>*</b></label><input name="manual_ip" value="${esc(t.manual_ip || '')}"></div>
+        <div class="field hidden" id="fManualIp"><label>手动 IP <b>*</b></label><input name="manual_ip" placeholder="A 记录填 IPv4，AAAA 记录填 IPv6" value="${esc(t.manual_ip || '')}"></div>
         <div class="field full" id="fPreview"><label>IP 预览</label>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
             <button type="button" class="btn" onclick="ddnsPreviewIp()">预览即将同步的 IP</button>
-            <span id="ipPreview" class="small muted">按当前 IP 来源配置解析</span>
+            <span id="ipPreview" class="small muted">按当前 IP 来源与记录类型配置解析</span>
           </div>
         </div>
         <div class="field"><label>阿里云凭证 <b>*</b></label>
@@ -197,11 +198,20 @@ window.ddnsForm = async (id) => {
             hint.className = 'small'; hint.style.color = 'var(--err-fg)'; hint.textContent = e.message;
         }
     };
+    // 重置 IP 预览区域为待解析提示（切换 IP 来源或记录类型后旧结果不再可信）
+    window.ddnsResetPreview = () => {
+        const p = $('#ipPreview');
+        if (p) { p.className = 'small muted'; p.style.color = ''; p.textContent = '按当前 IP 来源与记录类型配置解析'; }
+    };
+    window.ddnsTypeChanged = () => {
+        window.ddnsResetPreview();
+        const ipInput = $('#fManualIp input');
+        if (ipInput) ipInput.placeholder = new FormData($('#ddnsFormEl')).get('type') === 'AAAA' ? 'IPv6 地址，如 2408:8207::1' : 'IPv4 地址，如 1.2.3.4';
+    };
     window.ddnsModeChanged = m => {
         $('#fNic').classList.toggle('hidden', m !== 'LOCAL');
         $('#fManualIp').classList.toggle('hidden', m !== 'MANUAL');
-        const p = $('#ipPreview');
-        if (p) { p.className = 'small muted'; p.style.color = ''; p.textContent = '按当前 IP 来源配置解析'; }
+        window.ddnsResetPreview();
     };
     window.ddnsPreviewIp = async () => {
         const f = new FormData($('#ddnsFormEl'));
@@ -213,7 +223,8 @@ window.ddnsForm = async (id) => {
             const r = await api('POST', '/api/ddns/preview-ip', {
                 ip_mode: f.get('ip_mode') || 'PUBLIC',
                 manual_ip: f.get('manual_ip') || '',
-                local_nic: f.get('local_nic') || ''
+                local_nic: f.get('local_nic') || '',
+                type: f.get('type') || 'A'
             });
             p.textContent = '即将同步的 IP: ' + r.ip;
             p.style.color = 'var(--ok-fg)';
@@ -224,6 +235,7 @@ window.ddnsForm = async (id) => {
     };
     window.ddnsProviderChanged(t.provider || 'ALIYUN_DNS', true);
     window.ddnsModeChanged(t.ip_mode || 'PUBLIC');
+    window.ddnsTypeChanged();
     window.ddnsCredChanged(defaultCredId, true);
     if ((t.provider || 'ALIYUN_DNS') === 'ALIYUN_ESA') ddnsLoadEsaSites();
     $('#ddnsFormEl').addEventListener('submit', submitBusy(async e => {
