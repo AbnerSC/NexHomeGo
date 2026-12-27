@@ -65,12 +65,12 @@ async function renderStun() {
       <div class="panel"><div class="table-scroll"><table style="min-width:1690px">
         <thead>
             <tr>
-                <th style="width: 100px">任务</th>
+                <th style="width: 160px">任务</th>
                 <th style="width: 150px">内网目标</th>
                 <th style="width: 150px">STUN服务器</th>
                 <th style="width: 100px">状态</th>
                 <th style="width: 120px">NAT类型</th>
-                <th style="width: 180px">外网映射地址</th>
+                <th style="width: 200px">外网映射地址</th>
                 <th style="width: 145px">穿透成功时间</th>
                 <th style="width: 90px">流量</th>
                 <th style="width: 145px">ESA 同步</th>
