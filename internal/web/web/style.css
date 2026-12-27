@@ -90,6 +90,10 @@
     --blob-1: rgba(10, 132, 255, .28);        /* 极光光斑：品牌蓝（深底需更浓才透得出玻璃） */
     --blob-2: rgba(99, 91, 235, .22);         /* 极光光斑：紫 */
     --blob-3: rgba(64, 200, 220, .17);        /* 极光光斑：青 */
+    /* 页面背景图（液态玻璃的真实折射源）：深色用品牌蓝网格渐变 bokeh，SVG 矢量随主题切换；
+       --page-scrim 为叠在背景图上的暗化遮罩，保玻璃面板与文字可读。路径必须相对（兼容入口前缀模式） */
+    --page-bg: url("bg/app-bg-dark.svg");
+    --page-scrim: rgba(6, 11, 20, .10);
     --shadow-pop: 0 16px 48px rgba(3, 8, 14, .5);
 
     /* 图表 / 进度条：--chart-line 为折线主线与条形填充色，面积填充靠 fill-opacity 淡化 */
@@ -137,17 +141,21 @@ body {
 .topbar h2, .confirm-title { letter-spacing: -0.02em; }
 .brand, .modal-head, .panel-title, .dash-panel-title { letter-spacing: -0.01em; }
 
-/* 极光光斑层：液态玻璃的「折射源」。固定定位不随滚动，radial-gradient 柔和色斑，
-   backdrop-filter 模糊时把光斑一并折射，玻璃卡片因此有色温渐变而非一片死灰 */
+/* 背景图层：液态玻璃的「折射源」。真实背景图（SVG 网格渐变 bokeh）铺满固定视口层，
+   backdrop-filter 模糊时把图的色彩层次折射进玻璃，卡片因此有明显色温渐变与通透细节；
+   图上叠一层 --page-scrim 遮罩保底可读性。背景图随主题切换见变量层，降级段会置 none 回退纯色 */
 body::before {
     content: "";
     position: fixed;
     inset: 0;
     z-index: -1;
-    background:
-        radial-gradient(40rem 40rem at 10% -12%, var(--blob-1), transparent 62%),
-        radial-gradient(36rem 36rem at 108% 12%, var(--blob-2), transparent 62%),
-        radial-gradient(44rem 44rem at 50% 118%, var(--blob-3), transparent 62%);
+    background-color: var(--bg);
+    background-image:
+        linear-gradient(var(--page-scrim), var(--page-scrim)),
+        var(--page-bg);
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
     pointer-events: none;
 }
 
@@ -1925,6 +1933,9 @@ html[data-theme="light"] {
     --blob-1: rgba(0, 102, 204, .14);
     --blob-2: rgba(94, 92, 230, .12);
     --blob-3: rgba(255, 149, 0, .10);
+    /* 浅色背景图换成明亮网格渐变 bokeh，遮罩改为白色遮罩让浅色界面整体更通透 */
+    --page-bg: url("bg/app-bg-light.svg");
+    --page-scrim: rgba(255, 255, 255, .10);
 
     /* 阴影：浅底用更轻的蓝灰投影 */
     --shadow-pop: 0 16px 44px rgba(28, 50, 80, .16);
@@ -1958,6 +1969,8 @@ html[data-theme="light"] .confirm-mask { background: rgba(28, 50, 80, .28); }
         --border: #31404f;
         --border-strong: #4b5c6e;
         --tile-default-bg: #26313f;
+        --page-bg: none;
+        --page-scrim: transparent;
     }
     html[data-theme="light"] {
         --bg-2: #f7f9fc;
@@ -1968,6 +1981,8 @@ html[data-theme="light"] .confirm-mask { background: rgba(28, 50, 80, .28); }
         --border: #d3dde9;
         --border-strong: #b6c5d6;
         --tile-default-bg: #ffffff;
+        --page-bg: none;
+        --page-scrim: transparent;
     }
 }
 
@@ -1981,6 +1996,8 @@ html[data-theme="light"] .confirm-mask { background: rgba(28, 50, 80, .28); }
         --border: #31404f;
         --border-strong: #4b5c6e;
         --tile-default-bg: #26313f;
+        --page-bg: none;
+        --page-scrim: transparent;
     }
     html[data-theme="light"] {
         --bg-2: #f7f9fc;
@@ -1991,6 +2008,8 @@ html[data-theme="light"] .confirm-mask { background: rgba(28, 50, 80, .28); }
         --border: #d3dde9;
         --border-strong: #b6c5d6;
         --tile-default-bg: #ffffff;
+        --page-bg: none;
+        --page-scrim: transparent;
     }
 }
 

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <!-- 浅色主题页面背景：明亮网格渐变 bokeh（天蓝 / 靛 / 青 / 暖橙点缀 + 高光），与深色同风格 -->
+  <defs>
+    <radialGradient id="la" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#4aa8ff" stop-opacity=".6"/>
+      <stop offset="60%" stop-color="#4aa8ff" stop-opacity=".24"/>
+      <stop offset="100%" stop-color="#4aa8ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lb" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#8f88f4" stop-opacity=".5"/>
+      <stop offset="60%" stop-color="#8f88f4" stop-opacity=".2"/>
+      <stop offset="100%" stop-color="#8f88f4" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lc" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#5fe0d8" stop-opacity=".55"/>
+      <stop offset="60%" stop-color="#5fe0d8" stop-opacity=".2"/>
+      <stop offset="100%" stop-color="#5fe0d8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ld" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffbf66" stop-opacity=".42"/>
+      <stop offset="60%" stop-color="#ffbf66" stop-opacity=".16"/>
+      <stop offset="100%" stop-color="#ffbf66" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lwh" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity=".9"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="#eef3fa"/>
+  <circle cx="340" cy="210" r="540" fill="url(#la)"/>
+  <circle cx="1340" cy="250" r="560" fill="url(#lb)"/>
+  <circle cx="820" cy="880" r="620" fill="url(#lc)"/>
+  <circle cx="1200" cy="700" r="480" fill="url(#ld)"/>
+  <circle cx="520" cy="120" r="520" fill="url(#lwh)"/>
+  <circle cx="1120" cy="180" r="90" fill="url(#lwh)"/>
+  <circle cx="300" cy="640" r="70" fill="url(#lwh)"/>
+</svg>
